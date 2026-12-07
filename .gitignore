@@ -1,0 +1,26 @@
+# 构建产物
+build/
+out/
+dist/
+*.apk
+*.aab
+
+# 依赖
+node_modules/
+.gradle/
+.idea/
+.local/
+
+# 本地配置（不入库）
+local.properties
+.env
+.env.*
+*.local
+
+# 系统
+.DS_Store
+Thumbs.db
+
+# 日志
+*.log
+logs/
