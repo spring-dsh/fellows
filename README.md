@@ -2,6 +2,13 @@
 
 多人协作开发项目。由 super agent（二春）承接开发，飞书群内多人分派任务。
 
+## 查看最新版本
+
+当前最新版本为 **v0.1.2-build1**，版本交付说明（版本号、改了什么、怎么打开/运行、运行截图、已知限制与 Windows 可执行包获取方式）见 [docs/releases/v0.1.2-build1.md](docs/releases/v0.1.2-build1.md)。
+
+- 群成员：打开上面的交付说明，按「怎么打开/运行」操作即可。
+- 调度台：每次合并后按 [版本交付说明模板](docs/releases/README.md) 新增当前版本说明、更新本入口与版本索引，即可直接转群。
+
 ## 协作方式
 
 - 在飞书群里 **各自发新消息** @二春 派活，不要互相回复（回复会并进同一个话题 = 同一个任务）
@@ -44,6 +51,9 @@
 - `scenes/main.tscn`：主场景（地面、参照物、角色、灯光、界面提示）
 - `scenes/player.tscn`：角色与第三人称相机
 - `scripts/player.gd`：角色移动与视角控制
+- `export_presets.cfg`：Windows 桌面导出预设（单文件内嵌 PCK）
+- `scripts/export-windows.sh`：按当前 `VERSION` 导出 Windows 构建包的可复现脚本
+- `docs/releases/`：版本交付说明模板与各版本交付说明
 
 ### 当前范围
 
