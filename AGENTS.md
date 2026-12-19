@@ -8,6 +8,8 @@
 - 完成后向 `main` 提 PR，PR 正文必须写明 `Closes #<issue>`（`<issue>` 为本 issue 编号），PR 基于 `main`。
 - 不自行合并 PR，不直接推 `main`；验收与合并由调度台完成。
 - PR 合并后保留分支，不删除。
+- 每个 issue 的 PR 必须附「可验证交付」：运行截图/录屏，或导出包（按任务性质至少一项），并写明运行环境与验证步骤。
+- PR 正文按 `.github/PULL_REQUEST_TEMPLATE.md` 的结构填写：`Closes #<issue>`、VERSION、改了什么、怎么验证、可验证交付（截图/录屏/导出包）、已知限制。
 
 ## 版本号
 
