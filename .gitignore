@@ -24,3 +24,6 @@ Thumbs.db
 # 日志
 *.log
 logs/
+
+# Godot 导入缓存
+.godot/
