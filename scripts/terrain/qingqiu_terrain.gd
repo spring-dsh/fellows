@@ -9,6 +9,7 @@ const MIST_SHADER_PATH := "res://scripts/visuals/mist.gdshader"
 const WATER_SHADER_PATH := "res://scripts/visuals/water.gdshader"
 const WATERFALL_SHADER_PATH := "res://scripts/visuals/waterfall.gdshader"
 const FOAM_SHADER_PATH := "res://scripts/visuals/water_foam.gdshader"
+const DISTANT_MOUNTAIN_SHADER_PATH := "res://scripts/visuals/distant_mountain.gdshader"
 
 var generator: QingqiuTerrainGenerator
 var _spawn_position := Vector3.ZERO
@@ -20,7 +21,10 @@ var _altar_ember_material: StandardMaterial3D
 var _water_material: ShaderMaterial
 var _waterfall_material: ShaderMaterial
 var _waterfall_front_material: ShaderMaterial
+var _waterfall_back_material: ShaderMaterial
 var _foam_material: ShaderMaterial
+var _distant_mountain_material: ShaderMaterial
+var _water_mask_texture: ImageTexture
 var _visual_tree_points: Array[Vector2] = []
 var _giant_tree_points: Array[Vector2] = []
 var _wildflower_count: int = 0
@@ -199,11 +203,11 @@ func _build_distant_mountains() -> void:
 	# 三圈层峦：由近到远逐渐变淡、变高，带月白积雪顶部
 	var rings := [
 		{"r_min": 400.0, "r_max": 470.0, "count": 20, "h_min": 42.0, "h_max": 76.0, "br_min": 55.0, "br_max": 92.0,
-			"base": Color(0.22, 0.34, 0.38), "upper": Color(0.30, 0.42, 0.46), "snow": Color(0.64, 0.72, 0.76), "snowline": 0.86},
+			"base": Color(0.10, 0.20, 0.24), "upper": Color(0.15, 0.27, 0.31), "snow": Color(0.42, 0.52, 0.58), "snowline": 0.88},
 		{"r_min": 570.0, "r_max": 670.0, "count": 24, "h_min": 74.0, "h_max": 122.0, "br_min": 80.0, "br_max": 128.0,
-			"base": Color(0.34, 0.45, 0.50), "upper": Color(0.42, 0.53, 0.57), "snow": Color(0.72, 0.78, 0.81), "snowline": 0.84},
+			"base": Color(0.16, 0.26, 0.32), "upper": Color(0.22, 0.34, 0.39), "snow": Color(0.50, 0.58, 0.63), "snowline": 0.86},
 		{"r_min": 770.0, "r_max": 920.0, "count": 28, "h_min": 115.0, "h_max": 182.0, "br_min": 105.0, "br_max": 160.0,
-			"base": Color(0.48, 0.57, 0.62), "upper": Color(0.56, 0.64, 0.68), "snow": Color(0.78, 0.82, 0.84), "snowline": 0.82},
+			"base": Color(0.24, 0.35, 0.43), "upper": Color(0.31, 0.43, 0.50), "snow": Color(0.58, 0.65, 0.70), "snowline": 0.84},
 	]
 	for ring in rings:
 		var count: int = ring["count"]
@@ -225,7 +229,7 @@ func _build_distant_mountains() -> void:
 	var mountains := MeshInstance3D.new()
 	mountains.name = "DistantMountains"
 	mountains.mesh = builder.commit()
-	mountains.material_override = _get_prop_material()
+	mountains.material_override = _get_distant_mountain_material()
 	mountains.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(mountains)
 
@@ -263,6 +267,7 @@ func _add_mountain_peak(builder: FlatMeshBuilder, base_center: Vector3, base_rad
 # ============================================================================
 
 func _build_water() -> void:
+	_build_water_mask()
 	var plane := PlaneMesh.new()
 	plane.size = Vector2(132.0, 156.0)
 	plane.subdivide_width = 0
@@ -287,13 +292,13 @@ func _build_water() -> void:
 func _build_waterfall() -> void:
 	var pond_x := QingqiuTerrainGenerator.POND_CENTER.x
 	var z := QingqiuTerrainGenerator.POND_CENTER.y
-	var top_h := generator.ground_height(QingqiuTerrainGenerator.WATERFALL_TOP.x, z)
+	var top_h := generator.surface_height(QingqiuTerrainGenerator.WATERFALL_TOP.x, z)
 	var rock_builder := FlatMeshBuilder.new()
 	var rock_main := Color(0.42, 0.50, 0.50)
 	var rock_dark := Color(0.30, 0.39, 0.42)
 	var rock_light := Color(0.55, 0.60, 0.58)
-	var rock_ochre := Color(0.46, 0.37, 0.27)
-	var rock_ochre_light := Color(0.60, 0.46, 0.31)
+	var rock_ochre := Color(0.30, 0.34, 0.34)
+	var rock_ochre_light := Color(0.38, 0.41, 0.38)
 	var moss_dark := Color(0.10, 0.25, 0.17)
 	var moss_mid := Color(0.18, 0.35, 0.21)
 	# 瀑布崖体：低模岩塔 + 肩部岩块 + 赭石基岩，压住水潭西缘
@@ -326,16 +331,23 @@ func _build_waterfall() -> void:
 	var ribbon_x_bottom := pond_x - 28.6
 	var top_y := minf(top_h, 11.4)
 	var bottom_y := QingqiuTerrainGenerator.WATER_LEVEL + 0.12
+	var back := MeshInstance3D.new()
+	back.name = "WaterfallBack"
+	back.mesh = _build_waterfall_ribbon(ribbon_x_top - 0.42, ribbon_x_bottom - 0.30, z, top_y + 0.15, bottom_y, 2.35, 12, 0.32)
+	back.material_override = _get_waterfall_back_material()
+	back.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(back)
+
 	var fall := MeshInstance3D.new()
 	fall.name = "Waterfall"
-	fall.mesh = _build_waterfall_ribbon(ribbon_x_top, ribbon_x_bottom, z, top_y, bottom_y, 3.0, 5)
+	fall.mesh = _build_waterfall_ribbon(ribbon_x_top, ribbon_x_bottom, z, top_y, bottom_y, 3.05, 12, 0.62)
 	fall.material_override = _get_waterfall_material()
 	fall.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(fall)
 
 	var front := MeshInstance3D.new()
 	front.name = "WaterfallFront"
-	front.mesh = _build_waterfall_ribbon(ribbon_x_top - 0.25, ribbon_x_bottom - 0.15, z, top_y, bottom_y, 1.7, 6)
+	front.mesh = _build_waterfall_ribbon(ribbon_x_top - 0.25, ribbon_x_bottom - 0.15, z, top_y, bottom_y, 1.75, 12, 0.82)
 	front.material_override = _get_waterfall_front_material()
 	front.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(front)
@@ -355,18 +367,22 @@ func _build_waterfall() -> void:
 	_add_mist_plane("WaterfallMist", Vector3(pond_x - 27.5, QingqiuTerrainGenerator.WATER_LEVEL + 1.2, z), Vector2(32.0, 24.0), 0.34,
 		Color(0.92, 0.96, 0.97), 0.055, 0.06, 0.32, 0.24, 0.34)
 
+	# 落水水花 / 升腾水雾粒子（CPUParticles3D）
+	_add_waterfall_particles(pond_x, z)
 
-func _build_waterfall_ribbon(x_top: float, x_bottom: float, z: float, top_y: float, bottom_y: float, half_width: float, segs: int) -> ArrayMesh:
+
+func _build_waterfall_ribbon(x_top: float, x_bottom: float, z: float, top_y: float, bottom_y: float, half_width: float, segs: int, curve: float = 0.0) -> ArrayMesh:
 	var fall_builder := FlatMeshBuilder.new()
 	for i in segs:
 		var t0 := float(i) / float(segs)
 		var t1 := float(i + 1) / float(segs)
 		var y0 := lerpf(top_y, bottom_y, t0)
 		var y1 := lerpf(top_y, bottom_y, t1)
-		var x0 := lerpf(x_top, x_bottom, t0)
-		var x1 := lerpf(x_top, x_bottom, t1)
-		var w0 := half_width * (0.88 + 0.12 * t0)
-		var w1 := half_width * (0.88 + 0.12 * t1)
+		# 曲线水帘：中段向潭面鼓出，更接近自然抛物线
+		var x0 := lerpf(x_top, x_bottom, t0) + sin(t0 * PI) * curve
+		var x1 := lerpf(x_top, x_bottom, t1) + sin(t1 * PI) * curve
+		var w0 := half_width * (0.84 + 0.18 * sin(t0 * PI) + 0.06 * t0)
+		var w1 := half_width * (0.84 + 0.18 * sin(t1 * PI) + 0.06 * t1)
 		var p0 := Vector3(x0, y0, z - w0)
 		var p1 := Vector3(x0, y0, z + w0)
 		var p2 := Vector3(x1, y1, z + w1)
@@ -374,6 +390,83 @@ func _build_waterfall_ribbon(x_top: float, x_bottom: float, z: float, top_y: flo
 		var col := Color(0.84, 0.94, 0.97).lerp(Color(0.93, 0.98, 1.0), t0)
 		fall_builder.add_quad(p0, p1, p2, p3, col, Vector3(1.0, 0.0, 0.4))
 	return fall_builder.commit()
+
+
+## 瀑布落水处水花 / 水雾粒子（CPUParticles3D，程序化柔边贴图）。
+func _add_waterfall_particles(pond_x: float, z: float) -> void:
+	var soft_tex: Texture2D = ProceduralTextures.get_particle_soft()
+	var spray_mat := StandardMaterial3D.new()
+	spray_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	spray_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	spray_mat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+	spray_mat.billboard_keep_scale = true
+	spray_mat.albedo_texture = soft_tex
+	spray_mat.albedo_color = Color(0.94, 0.98, 1.0, 0.92)
+	spray_mat.vertex_color_use_as_albedo = true
+	spray_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	spray_mat.specular_mode = BaseMaterial3D.SPECULAR_DISABLED
+	spray_mat.disable_receive_shadows = true
+
+	var spray_quad := QuadMesh.new()
+	spray_quad.size = Vector2(0.55, 0.55)
+	spray_quad.material = spray_mat
+	var spray := CPUParticles3D.new()
+	spray.name = "WaterfallSpray"
+	spray.position = Vector3(pond_x - 26.4, QingqiuTerrainGenerator.WATER_LEVEL + 0.35, z)
+	spray.mesh = spray_quad
+	spray.amount = 96
+	spray.lifetime = 1.6
+	spray.preprocess = 1.2
+	spray.local_coords = false
+	spray.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
+	spray.emission_box_extents = Vector3(1.8, 0.25, 3.8)
+	spray.direction = Vector3(0.35, 1.0, 0.05)
+	spray.spread = 58.0
+	spray.gravity = Vector3(0.0, -5.2, 0.0)
+	spray.initial_velocity_min = 1.0
+	spray.initial_velocity_max = 3.6
+	spray.scale_amount_min = 0.35
+	spray.scale_amount_max = 1.15
+	spray.color = Color(0.94, 0.98, 1.0, 0.88)
+	var spray_ramp := Gradient.new()
+	spray_ramp.set_color(0, Color(0.95, 0.99, 1.0, 0.92))
+	spray_ramp.set_color(1, Color(0.90, 0.96, 1.0, 0.0))
+	spray_ramp.add_point(0.45, Color(0.95, 0.99, 1.0, 0.72))
+	spray.color_ramp = spray_ramp
+	spray.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(spray)
+
+	var mist_mat := spray_mat.duplicate() as StandardMaterial3D
+	mist_mat.albedo_color = Color(0.88, 0.95, 0.97, 0.42)
+	var mist_quad := QuadMesh.new()
+	mist_quad.size = Vector2(1.0, 1.0)
+	mist_quad.material = mist_mat
+	var mist_particles := CPUParticles3D.new()
+	mist_particles.name = "WaterfallMistParticles"
+	mist_particles.position = Vector3(pond_x - 26.0, QingqiuTerrainGenerator.WATER_LEVEL + 0.9, z)
+	mist_particles.mesh = mist_quad
+	mist_particles.amount = 38
+	mist_particles.lifetime = 4.6
+	mist_particles.preprocess = 3.0
+	mist_particles.local_coords = false
+	mist_particles.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
+	mist_particles.emission_box_extents = Vector3(3.0, 0.8, 4.6)
+	mist_particles.direction = Vector3(0.25, 1.0, 0.0)
+	mist_particles.spread = 68.0
+	mist_particles.gravity = Vector3(0.12, 0.22, 0.0)
+	mist_particles.initial_velocity_min = 0.25
+	mist_particles.initial_velocity_max = 0.95
+	mist_particles.scale_amount_min = 1.6
+	mist_particles.scale_amount_max = 3.4
+	mist_particles.color = Color(0.88, 0.95, 0.97, 0.42)
+	var mist_ramp := Gradient.new()
+	mist_ramp.set_color(0, Color(0.88, 0.95, 0.97, 0.0))
+	mist_ramp.set_color(1, Color(0.88, 0.95, 0.97, 0.0))
+	mist_ramp.add_point(0.22, Color(0.90, 0.96, 0.98, 0.55))
+	mist_ramp.add_point(0.70, Color(0.90, 0.96, 0.98, 0.28))
+	mist_particles.color_ramp = mist_ramp
+	mist_particles.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(mist_particles)
 
 
 # ============================================================================
@@ -567,7 +660,7 @@ func _build_beach_rocks() -> void:
 		var yaw := rng.randf() * TAU
 		var col: Color = colors[rng.randi_range(0, colors.size() - 1)]
 		var sides := rng.randi_range(5, 7)
-		var base := Vector3(p.x, h - 0.18, p.y)
+		var base := Vector3(p.x, generator.surface_height(p.x, p.y) - 0.18, p.y)
 		builder.add_prism(base, radius, radius * rng.randf_range(0.58, 0.80), height, sides, col, yaw, true)
 		if radius > 1.2:
 			builder.add_prism(base + Vector3(radius * 0.55, 0.0, radius * 0.2), radius * 0.55, radius * 0.34, height * 0.72, 5, colors[(placed + 1) % colors.size()], yaw + 0.4, true)
@@ -599,7 +692,7 @@ func _build_beach_rocks() -> void:
 			continue
 		var s := prng.randf_range(0.55, 1.45)
 		var basis := Basis(Vector3.UP, prng.randf() * TAU).scaled(Vector3(s, s * prng.randf_range(0.5, 0.85), s))
-		pebble_transforms.append(Transform3D(basis, Vector3(p.x, h - 0.04, p.y)))
+		pebble_transforms.append(Transform3D(basis, Vector3(p.x, generator.surface_height(p.x, p.y) - 0.04, p.y)))
 	_add_multimesh("BeachPebbles", pebble_transforms, FoliageVisuals.build_pebble_mesh(), FoliageVisuals.get_grass_material(0.0), false)
 
 	# 石滩漂木（近水线的几根倒木 + 枝杈）
@@ -628,7 +721,7 @@ func _build_beach_rocks() -> void:
 		var yaw := drng.randf() * TAU
 		var length := drng.randf_range(1.7, 2.9)
 		var thick := drng.randf_range(0.13, 0.22)
-		var base := Vector3(p.x, h + thick * 0.55, p.y)
+		var base := Vector3(p.x, generator.surface_height(p.x, p.y) + thick * 0.55, p.y)
 		# 主干用 3 段略有偏折的盒体拼接
 		var dir := Vector3(sin(yaw), 0.0, cos(yaw))
 		for seg in 3:
@@ -688,7 +781,7 @@ func _build_forest() -> void:
 			continue
 		var s := rng.randf_range(0.9, 1.65)
 		var basis := Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(s, s * rng.randf_range(0.9, 1.15), s))
-		var tree_transform := Transform3D(basis, Vector3(p.x, h - 0.15, p.y))
+		var tree_transform := Transform3D(basis, Vector3(p.x, generator.surface_height(p.x, p.y) - 0.15, p.y))
 		_visual_tree_points.append(p)
 		var idx := _forest_tree_placed_count(lists)
 		var variant := 0
@@ -762,7 +855,7 @@ func _build_bamboo_and_giants() -> void:
 		gi.material_override = foliage_material
 		gi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 		var gs := 1.52 if _giant_tree_points.size() == 1 else 1.28
-		gi.position = Vector3(p.x, h - 0.25, p.y)
+		gi.position = Vector3(p.x, generator.surface_height(p.x, p.y) - 0.25, p.y)
 		gi.rotation.y = grng.randf() * TAU
 		gi.scale = Vector3(gs, gs * 1.05, gs)
 		add_child(gi)
@@ -810,7 +903,7 @@ func _build_bamboo_and_giants() -> void:
 				continue
 			var s := brng.randf_range(0.78, 1.28)
 			var basis := Basis(Vector3.UP, brng.randf() * TAU).scaled(Vector3(s, s * brng.randf_range(0.9, 1.25), s))
-			bamboo_transforms.append(Transform3D(basis, Vector3(p.x, h - 0.05, p.y)))
+			bamboo_transforms.append(Transform3D(basis, Vector3(p.x, generator.surface_height(p.x, p.y) - 0.05, p.y)))
 			placed_in_patch += 1
 	_add_multimesh("BambooGrove", bamboo_transforms, FoliageVisuals.build_bamboo_mesh(), foliage_material, true)
 
@@ -848,7 +941,7 @@ func _build_understory() -> void:
 			continue
 		var s := frng.randf_range(0.42, 0.92)
 		var basis := Basis(Vector3.UP, frng.randf() * TAU).scaled(Vector3(s, s * frng.randf_range(0.85, 1.15), s))
-		fern_transforms.append(Transform3D(basis, Vector3(p.x, h - 0.03, p.y)))
+		fern_transforms.append(Transform3D(basis, Vector3(p.x, generator.surface_height(p.x, p.y) - 0.03, p.y)))
 	_add_multimesh("ForestFerns", fern_transforms, FoliageVisuals.build_fern_mesh(), FoliageVisuals.get_grass_material(0.028), false)
 
 	# 林下灌木 + 草甸灌木
@@ -879,7 +972,7 @@ func _build_understory() -> void:
 			continue
 		var s := srng.randf_range(0.75, 1.55)
 		var basis := Basis(Vector3.UP, srng.randf() * TAU).scaled(Vector3(s, s * srng.randf_range(0.85, 1.2), s))
-		shrub_transforms.append(Transform3D(basis, Vector3(p.x, h - 0.04, p.y)))
+		shrub_transforms.append(Transform3D(basis, Vector3(p.x, generator.surface_height(p.x, p.y) - 0.04, p.y)))
 	# 草甸边缘的零星灌木
 	var m_attempts := 0
 	while shrub_transforms.size() < 310 and m_attempts < 9000:
@@ -900,7 +993,7 @@ func _build_understory() -> void:
 			continue
 		var s := srng.randf_range(0.55, 1.05)
 		var basis := Basis(Vector3.UP, srng.randf() * TAU).scaled(Vector3(s, s * srng.randf_range(0.78, 1.08), s))
-		shrub_transforms.append(Transform3D(basis, Vector3(p.x, h - 0.04, p.y)))
+		shrub_transforms.append(Transform3D(basis, Vector3(p.x, generator.surface_height(p.x, p.y) - 0.04, p.y)))
 	_add_multimesh("ForestShrubs", shrub_transforms, FoliageVisuals.build_shrub_mesh(), FoliageVisuals.get_grass_material(0.018), false)
 
 
@@ -920,9 +1013,9 @@ func _build_meadow_grass() -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = terrain_seed + 303
 	var transforms: Array[Transform3D] = []
-	var target := 4400
+	var target := 15500
 	var attempts := 0
-	while transforms.size() < target and attempts < 50000:
+	while transforms.size() < target and attempts < 150000:
 		attempts += 1
 		var angle := rng.randf() * TAU
 		var dist := sqrt(rng.randf()) * (QingqiuTerrainGenerator.MEADOW_RADIUS - 4.0)
@@ -932,7 +1025,7 @@ func _build_meadow_grass() -> void:
 		var h := generator.ground_height(p.x, p.y)
 		var s := rng.randf_range(0.85, 1.45)
 		var basis := Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(s, s * rng.randf_range(0.88, 1.18), s))
-		transforms.append(Transform3D(basis, Vector3(p.x, h - 0.03, p.y)))
+		transforms.append(Transform3D(basis, Vector3(p.x, generator.surface_height(p.x, p.y) - 0.03, p.y)))
 	_add_multimesh("MeadowGrass", transforms, FoliageVisuals.build_grass_tuft_mesh(0), FoliageVisuals.get_grass_material(0.07), false)
 
 
@@ -941,9 +1034,9 @@ func _build_near_grass() -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = terrain_seed + 353
 	var transforms: Array[Transform3D] = []
-	var target := 1250
+	var target := 8500
 	var attempts := 0
-	while transforms.size() < target and attempts < 22000:
+	while transforms.size() < target and attempts < 120000:
 		attempts += 1
 		var angle := rng.randf() * TAU
 		var dist := sqrt(rng.randf()) * 34.0
@@ -965,7 +1058,7 @@ func _build_near_grass() -> void:
 			continue
 		var s := rng.randf_range(0.72, 1.28)
 		var basis := Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(s, s * rng.randf_range(0.85, 1.12), s))
-		transforms.append(Transform3D(basis, Vector3(p.x, h - 0.03, p.y)))
+		transforms.append(Transform3D(basis, Vector3(p.x, generator.surface_height(p.x, p.y) - 0.03, p.y)))
 	_add_multimesh("MeadowGrassNear", transforms, FoliageVisuals.build_grass_tuft_mesh(2), FoliageVisuals.get_grass_material(0.075), false)
 
 
@@ -973,9 +1066,9 @@ func _build_forest_grass() -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = terrain_seed + 404
 	var transforms: Array[Transform3D] = []
-	var target := 1600
+	var target := 5500
 	var attempts := 0
-	while transforms.size() < target and attempts < 25000:
+	while transforms.size() < target and attempts < 90000:
 		attempts += 1
 		var angle := rng.randf() * TAU
 		var dist := sqrt(rng.randf()) * (QingqiuTerrainGenerator.FOREST_RADIUS - 6.0)
@@ -992,7 +1085,7 @@ func _build_forest_grass() -> void:
 		var h := generator.ground_height(p.x, p.y)
 		var s := rng.randf_range(0.82, 1.48)
 		var basis := Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(s, s * rng.randf_range(0.9, 1.2), s))
-		transforms.append(Transform3D(basis, Vector3(p.x, h - 0.03, p.y)))
+		transforms.append(Transform3D(basis, Vector3(p.x, generator.surface_height(p.x, p.y) - 0.03, p.y)))
 	_add_multimesh("ForestGrass", transforms, FoliageVisuals.build_grass_tuft_mesh(1), FoliageVisuals.get_grass_material(0.055), false)
 
 
@@ -1047,7 +1140,7 @@ func _build_wildflowers() -> void:
 			var h := generator.ground_height(p.x, p.y)
 			var s := rng.randf_range(0.85, 1.35)
 			var basis := Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(s, s, s))
-			transforms.append(Transform3D(basis, Vector3(p.x, h, p.y)))
+			transforms.append(Transform3D(basis, Vector3(p.x, generator.surface_height(p.x, p.y), p.y)))
 		_add_multimesh(
 			WILDFLOWER_NAMES[ci],
 			transforms,
@@ -1107,7 +1200,7 @@ func _build_shore_details() -> void:
 			continue
 		var s := rrng.randf_range(0.75, 1.45)
 		var basis := Basis(Vector3.UP, rrng.randf() * TAU).scaled(Vector3(s, s * rrng.randf_range(0.85, 1.25), s))
-		reed_transforms.append(Transform3D(basis, Vector3(p.x, h - 0.04, p.y)))
+		reed_transforms.append(Transform3D(basis, Vector3(p.x, generator.surface_height(p.x, p.y) - 0.04, p.y)))
 	_add_multimesh("PondReeds", reed_transforms, FoliageVisuals.build_reed_mesh(), FoliageVisuals.get_grass_material(0.045), false)
 
 	# 潭边 / 浅滩岩石（合并网格）
@@ -1136,7 +1229,7 @@ func _build_shore_details() -> void:
 			continue
 		var radius := b_rng.randf_range(0.55, 1.9)
 		var height := radius * b_rng.randf_range(0.65, 1.2)
-		var base_y := maxf(h, QingqiuTerrainGenerator.WATER_LEVEL - 0.45) - 0.2
+		var base_y := maxf(generator.surface_height(p.x, p.y), QingqiuTerrainGenerator.WATER_LEVEL - 0.45) - 0.2
 		var col: Color = colors[b_rng.randi_range(0, colors.size() - 1)]
 		var sides := b_rng.randi_range(5, 6)
 		rock_builder.add_prism(Vector3(p.x, base_y, p.y), radius, radius * b_rng.randf_range(0.55, 0.8), height + 0.2, sides, col, b_rng.randf() * TAU, true)
@@ -1160,17 +1253,17 @@ func _build_mist_and_clouds() -> void:
 	var forest := QingqiuTerrainGenerator.FOREST_CENTER
 	var pond := QingqiuTerrainGenerator.POND_CENTER
 	# 青丘山山腰云带：三层水平雾面，轻而薄
-	_add_mist_plane("MountainMistLow", Vector3(mountain.x, 39.0, mountain.y), Vector2(205.0, 205.0), 0.40,
-		Color(0.88, 0.92, 0.93), 0.011, 0.012, 0.38, 0.20, 0.60)
-	_add_mist_plane("MountainMistMid", Vector3(mountain.x, 48.0, mountain.y), Vector2(190.0, 190.0), 0.34,
-		Color(0.90, 0.93, 0.94), 0.013, 0.010, 0.40, 0.20, 0.60)
-	_add_mist_plane("MountainMistHigh", Vector3(mountain.x, 58.0, mountain.y), Vector2(165.0, 165.0), 0.28,
-		Color(0.92, 0.94, 0.95), 0.015, 0.008, 0.42, 0.20, 0.60)
+	_add_mist_plane("MountainMistLow", Vector3(mountain.x, 39.0, mountain.y), Vector2(210.0, 210.0), 0.56,
+		Color(0.90, 0.94, 0.95), 0.011, 0.012, 0.34, 0.20, 0.60)
+	_add_mist_plane("MountainMistMid", Vector3(mountain.x, 48.0, mountain.y), Vector2(196.0, 196.0), 0.48,
+		Color(0.92, 0.95, 0.96), 0.013, 0.010, 0.36, 0.20, 0.60)
+	_add_mist_plane("MountainMistHigh", Vector3(mountain.x, 58.0, mountain.y), Vector2(170.0, 170.0), 0.40,
+		Color(0.94, 0.96, 0.97), 0.015, 0.008, 0.38, 0.20, 0.60)
 	# 招摇林林间薄雾：两层，低密度
-	_add_mist_plane("ForestMistLow", Vector3(forest.x, 21.5, forest.y), Vector2(150.0, 150.0), 0.22,
-		Color(0.84, 0.90, 0.89), 0.020, 0.018, 0.44, 0.22, 0.55)
-	_add_mist_plane("ForestMistHigh", Vector3(forest.x, 28.0, forest.y), Vector2(145.0, 145.0), 0.17,
-		Color(0.86, 0.91, 0.90), 0.024, 0.014, 0.46, 0.22, 0.55)
+	_add_mist_plane("ForestMistLow", Vector3(forest.x, 21.5, forest.y), Vector2(150.0, 150.0), 0.30,
+		Color(0.86, 0.92, 0.91), 0.020, 0.018, 0.42, 0.22, 0.55)
+	_add_mist_plane("ForestMistHigh", Vector3(forest.x, 28.0, forest.y), Vector2(145.0, 145.0), 0.24,
+		Color(0.88, 0.93, 0.92), 0.024, 0.014, 0.44, 0.22, 0.55)
 	# 飞瀑潭水面薄雾
 	_add_mist_plane("PondMistLow", Vector3(pond.x, QingqiuTerrainGenerator.WATER_LEVEL + 0.9, pond.y), Vector2(74.0, 70.0), 0.46,
 		Color(0.90, 0.94, 0.95), 0.032, 0.035, 0.34, 0.18, 0.36)
@@ -1183,22 +1276,24 @@ func _build_mist_and_clouds() -> void:
 	var crng := RandomNumberGenerator.new()
 	crng.seed = terrain_seed + 8080
 	var sea_transforms: Array[Transform3D] = []
-	for i in 44:
-		var angle := TAU * float(i) / 44.0 + crng.randf_range(-0.07, 0.07)
-		var radius := crng.randf_range(355.0, 480.0)
-		var p := Vector3(cos(angle) * radius, crng.randf_range(7.0, 24.0), sin(angle) * radius)
-		var s := crng.randf_range(7.0, 13.0)
+	for i in 72:
+		var angle := TAU * float(i) / 72.0 + crng.randf_range(-0.07, 0.07)
+		var ring_pick := float(i % 2)
+		var radius := crng.randf_range(300.0, 380.0) if ring_pick < 0.5 else crng.randf_range(400.0, 560.0)
+		var p := Vector3(cos(angle) * radius, crng.randf_range(4.0, 28.0) + ring_pick * 7.0, sin(angle) * radius)
+		var s := crng.randf_range(16.0, 28.0)
 		var basis := Basis(Vector3.UP, crng.randf() * TAU).scaled(Vector3(s, s * crng.randf_range(0.55, 0.8), s * crng.randf_range(0.75, 1.05)))
 		sea_transforms.append(Transform3D(basis, p))
 	_add_multimesh("CloudSea", sea_transforms, cloud_mesh, cloud_material, false)
 
-	# 青丘山腰一圈低模云团（比雾面更有体积感）
+	# 青丘山腰两圈柔边云团（比雾面更有体积感，上下成层）
 	var waist_transforms: Array[Transform3D] = []
-	for i in 14:
-		var angle := TAU * float(i) / 14.0 + crng.randf_range(-0.16, 0.16)
-		var radius := crng.randf_range(40.0, 68.0)
-		var p := Vector3(mountain.x + cos(angle) * radius, crng.randf_range(38.0, 50.0), mountain.y + sin(angle) * radius)
-		var s := crng.randf_range(4.2, 7.2)
+	for i in 52:
+		var angle := TAU * float(i) / 52.0 + crng.randf_range(-0.16, 0.16)
+		var radius := crng.randf_range(28.0, 86.0)
+		var layer_y := 31.0 + float(i % 4) * 6.4 + crng.randf_range(-2.0, 2.0)
+		var p := Vector3(mountain.x + cos(angle) * radius, layer_y, mountain.y + sin(angle) * radius)
+		var s := crng.randf_range(13.0, 23.0)
 		var basis := Basis(Vector3.UP, crng.randf() * TAU).scaled(Vector3(s, s * crng.randf_range(0.55, 0.75), s * crng.randf_range(0.75, 1.0)))
 		waist_transforms.append(Transform3D(basis, p))
 	_add_multimesh("MountainClouds", waist_transforms, cloud_mesh, cloud_material, false)
@@ -1218,6 +1313,7 @@ func _add_mist_plane(node_name: String, center: Vector3, size: Vector2, density:
 	mat.set_shader_parameter("threshold", threshold)
 	mat.set_shader_parameter("sharpness", sharpness)
 	mat.set_shader_parameter("fade_start", fade_start)
+	mat.set_shader_parameter("soft_tex", ProceduralTextures.get_mist_radial())
 	var mi := MeshInstance3D.new()
 	mi.name = node_name
 	mi.mesh = plane
@@ -1306,14 +1402,14 @@ func _snap_reference_props() -> void:
 	if crate != null:
 		crate.position = Vector3(
 			crate.position.x,
-			generator.ground_height(crate.position.x, crate.position.z) + 0.75,
+			generator.surface_height(crate.position.x, crate.position.z) + 0.75,
 			crate.position.z
 		)
 	var pillar := parent.get_node_or_null("PillarA") as Node3D
 	if pillar != null:
 		pillar.position = Vector3(
 			pillar.position.x,
-			generator.ground_height(pillar.position.x, pillar.position.z) + 1.5,
+			generator.surface_height(pillar.position.x, pillar.position.z) + 1.5,
 			pillar.position.z
 		)
 
@@ -1364,15 +1460,51 @@ func _get_altar_ember_material() -> StandardMaterial3D:
 	return _altar_ember_material
 
 
+## 水潭 mask（128×128）：R=岸边浅水白沫带，G=水深；供水面 Shader 做岸边泡沫与深浅变化。
+func _build_water_mask() -> void:
+	if _water_mask_texture != null:
+		return
+	var res := 128
+	var center := QingqiuTerrainGenerator.POND_CENTER
+	var half := Vector2(66.0, 78.0)
+	var data := PackedByteArray()
+	data.resize(res * res * 4)
+	for py in res:
+		var wz := center.y - half.y + (float(py) + 0.5) / float(res) * half.y * 2.0
+		for px in res:
+			var wx := center.x - half.x + (float(px) + 0.5) / float(res) * half.x * 2.0
+			var p2 := Vector2(wx, wz)
+			var h := generator.surface_height(wx, wz)
+			var pw := generator.region_weight(p2, "pond")
+			var pond_mask := clampf(pw * 2.6, 0.0, 1.0)
+			# 岸线泡沫：只在紧贴水线 ±0.20m 的浅滩边缘出现
+			var band := clampf(1.0 - absf(h - (QingqiuTerrainGenerator.WATER_LEVEL + 0.03)) / 0.30, 0.0, 1.0)
+			var foam := pow(band, 1.5) * pond_mask
+			var depth := clampf((QingqiuTerrainGenerator.WATER_LEVEL - h) / 3.8, 0.0, 1.0) * pond_mask
+			var i := (py * res + px) * 4
+			data[i] = int(clampf(foam, 0.0, 1.0) * 255.0)
+			data[i + 1] = int(clampf(depth, 0.0, 1.0) * 255.0)
+			data[i + 2] = 0
+			data[i + 3] = 255
+	var img := Image.create_from_data(res, res, false, Image.FORMAT_RGBA8, data)
+	img.generate_mipmaps()
+	_water_mask_texture = ImageTexture.create_from_image(img)
+
+
 func _get_water_material() -> ShaderMaterial:
 	if _water_material == null:
 		_water_material = ShaderMaterial.new()
 		_water_material.shader = load(WATER_SHADER_PATH)
 		_water_material.set_shader_parameter("shallow_color", Color(0.30, 0.56, 0.53))
 		_water_material.set_shader_parameter("deep_color", Color(0.07, 0.27, 0.34))
-		_water_material.set_shader_parameter("glint_color", Color(0.80, 0.93, 0.92))
-		_water_material.set_shader_parameter("base_alpha", 0.46)
-		_water_material.set_shader_parameter("glint_strength", 0.28)
+		_water_material.set_shader_parameter("foam_color", Color(0.93, 0.97, 0.96))
+		_water_material.set_shader_parameter("sky_color", Color(0.62, 0.78, 0.84))
+		_water_material.set_shader_parameter("glint_color", Color(0.86, 0.95, 0.94))
+		_water_material.set_shader_parameter("base_alpha", 0.54)
+		_water_material.set_shader_parameter("glint_strength", 0.34)
+		_water_material.set_shader_parameter("mask_tex", _water_mask_texture)
+		_water_material.set_shader_parameter("pond_center", QingqiuTerrainGenerator.POND_CENTER)
+		_water_material.set_shader_parameter("pond_half", Vector2(66.0, 78.0))
 	return _water_material
 
 
@@ -1400,6 +1532,29 @@ func _get_waterfall_front_material() -> ShaderMaterial:
 		_waterfall_front_material.set_shader_parameter("center_z", QingqiuTerrainGenerator.POND_CENTER.y)
 		_waterfall_front_material.set_shader_parameter("ribbon_half_width", 1.7)
 	return _waterfall_front_material
+
+
+func _get_waterfall_back_material() -> ShaderMaterial:
+	if _waterfall_back_material == null:
+		_waterfall_back_material = ShaderMaterial.new()
+		_waterfall_back_material.shader = load(WATERFALL_SHADER_PATH)
+		_waterfall_back_material.set_shader_parameter("water_color", Color(0.46, 0.65, 0.72))
+		_waterfall_back_material.set_shader_parameter("foam_color", Color(0.86, 0.94, 0.96))
+		_waterfall_back_material.set_shader_parameter("flow_speed", 0.78)
+		_waterfall_back_material.set_shader_parameter("density", 0.86)
+		_waterfall_back_material.set_shader_parameter("center_z", QingqiuTerrainGenerator.POND_CENTER.y)
+		_waterfall_back_material.set_shader_parameter("ribbon_half_width", 2.35)
+	return _waterfall_back_material
+
+
+func _get_distant_mountain_material() -> ShaderMaterial:
+	if _distant_mountain_material == null:
+		_distant_mountain_material = ShaderMaterial.new()
+		_distant_mountain_material.shader = load(DISTANT_MOUNTAIN_SHADER_PATH)
+		_distant_mountain_material.set_shader_parameter("paper_tex", ProceduralTextures.get_paper())
+		_distant_mountain_material.set_shader_parameter("haze_low", Color(0.64, 0.77, 0.81))
+		_distant_mountain_material.set_shader_parameter("haze_high", Color(0.36, 0.58, 0.70))
+	return _distant_mountain_material
 
 
 func _get_foam_material() -> ShaderMaterial:

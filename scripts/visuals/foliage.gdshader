@@ -1,10 +1,17 @@
 shader_type spatial;
-render_mode cull_disabled, specular_disabled;
+render_mode cull_disabled, specular_disabled, depth_prepass_alpha;
 
-// 低模树冠材质：顶点色 + 按 MultiMesh 实例轻微明暗/冷暖抖动，打破重复感。
+// 树木 / 竹 / 蕨 / 灌木材质：程序化图集叶卡（alpha scissor）+ 顶点色 + 实例明暗冷暖微差 + 轻风。
+// 顶点色 alpha=0 表示实体（树干 / 团簇核心），alpha=1 表示走图集贴图的叶卡。
+uniform sampler2D atlas_tex : source_color, filter_linear_mipmap, repeat_disable;
 uniform float tint_strength = 0.16;
+uniform float wind_strength = 0.035;
+
+varying float v_use_tex;
 
 void vertex() {
+	v_use_tex = COLOR.a;
+	vec3 origin = MODEL_MATRIX[3].xyz;
 	float hash = fract(sin(float(INSTANCE_ID) * 12.9898 + 4.1414) * 43758.5453);
 	float shade = 1.0 - tint_strength * (hash - 0.5) * 2.0;
 	COLOR.rgb *= vec3(
@@ -12,11 +19,29 @@ void vertex() {
 		shade,
 		shade * (0.97 + 0.06 * hash)
 	);
+	if (COLOR.a > 0.5) {
+		float phase = TIME * 1.15 + origin.x * 0.21 + origin.z * 0.17;
+		float sway = sin(phase) + 0.4 * sin(phase * 2.3 + 1.1);
+		float w = smoothstep(0.5, 6.0, VERTEX.y) * wind_strength;
+		VERTEX.x += sway * w;
+		VERTEX.z += sway * w * 0.55;
+		// 叶卡法线略朝上，受光更均匀柔和
+		NORMAL = normalize(mix(NORMAL, vec3(0.0, 1.0, 0.0), 0.35));
+	}
 }
 
 void fragment() {
-	ALBEDO = COLOR.rgb;
-	ROUGHNESS = 0.95;
+	vec4 tex = texture(atlas_tex, UV);
+	vec3 col = COLOR.rgb;
+	float a = 1.0;
+	if (v_use_tex > 0.5) {
+		col *= tex.rgb * 1.12;
+		a = tex.a;
+	}
+	ALBEDO = col;
+	ALPHA = a;
+	ALPHA_SCISSOR_THRESHOLD = 0.32;
+	ROUGHNESS = 0.96;
 	SPECULAR = 0.0;
 	METALLIC = 0.0;
 }

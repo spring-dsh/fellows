@@ -7,6 +7,7 @@ extends RefCounted
 var vertices := PackedVector3Array()
 var normals := PackedVector3Array()
 var colors := PackedColorArray()
+var uvs := PackedVector2Array()
 
 
 func add_triangle(a: Vector3, b: Vector3, c: Vector3, color: Color, outward: Vector3 = Vector3.ZERO) -> void:
@@ -28,6 +29,9 @@ func add_triangle(a: Vector3, b: Vector3, c: Vector3, color: Color, outward: Vec
 	colors.append(color)
 	colors.append(color)
 	colors.append(color)
+	uvs.append(Vector2.ZERO)
+	uvs.append(Vector2.ZERO)
+	uvs.append(Vector2.ZERO)
 
 
 func add_quad(a: Vector3, b: Vector3, c: Vector3, d: Vector3, color: Color, outward: Vector3 = Vector3.ZERO) -> void:
@@ -58,12 +62,111 @@ func add_triangle_colors(a: Vector3, b: Vector3, c: Vector3, color_a: Color, col
 	colors.append(color_a)
 	colors.append(color_b)
 	colors.append(color_c)
+	uvs.append(Vector2.ZERO)
+	uvs.append(Vector2.ZERO)
+	uvs.append(Vector2.ZERO)
 
 
 ## 带逐顶点颜色的四边面（拆成两个三角面）。
 func add_quad_colors(a: Vector3, b: Vector3, c: Vector3, d: Vector3, color_a: Color, color_b: Color, color_c: Color, color_d: Color, outward: Vector3 = Vector3.ZERO) -> void:
 	add_triangle_colors(a, b, c, color_a, color_b, color_c, outward)
 	add_triangle_colors(a, c, d, color_a, color_c, color_d, outward)
+
+
+## 带 UV 与逐顶点颜色的三角面（用于贴图叶卡 / 草卡 / 云卡）。
+func add_triangle_uv_colors(a: Vector3, b: Vector3, c: Vector3, uv_a: Vector2, uv_b: Vector2, uv_c: Vector2, color_a: Color, color_b: Color, color_c: Color, outward: Vector3 = Vector3.ZERO) -> void:
+	var n := (b - a).cross(c - a)
+	if n.length_squared() < 0.000001:
+		return
+	n = n.normalized()
+	var out := outward
+	if out != Vector3.ZERO and n.dot(out) < 0.0:
+		var tmp := b
+		b = c
+		c = tmp
+		var tuv := uv_b
+		uv_b = uv_c
+		uv_c = tuv
+		var tc := color_b
+		color_b = color_c
+		color_c = tc
+		n = -n
+	vertices.append(a)
+	vertices.append(b)
+	vertices.append(c)
+	normals.append(n)
+	normals.append(n)
+	normals.append(n)
+	colors.append(color_a)
+	colors.append(color_b)
+	colors.append(color_c)
+	uvs.append(uv_a)
+	uvs.append(uv_b)
+	uvs.append(uv_c)
+
+
+## 带 UV 与逐顶点颜色的四边面（拆成两个三角面）。
+func add_quad_uv(a: Vector3, b: Vector3, c: Vector3, d: Vector3, uv_a: Vector2, uv_b: Vector2, uv_c: Vector2, uv_d: Vector2, color_a: Color, color_b: Color, color_c: Color, color_d: Color, outward: Vector3 = Vector3.ZERO) -> void:
+	add_triangle_uv_colors(a, b, c, uv_a, uv_b, uv_c, color_a, color_b, color_c, outward)
+	add_triangle_uv_colors(a, c, d, uv_a, uv_c, uv_d, color_a, color_c, color_d, outward)
+
+
+## 平滑着色椭球（头、肩、手、果实等圆润部件），顶点色由顶到地渐变。
+func add_ellipsoid(center: Vector3, radii: Vector3, rings: int, segments: int, color_top: Color, color_bottom: Color, yaw: float = 0.0) -> void:
+	var ring_count: int = maxi(rings, 3)
+	var seg_count: int = maxi(segments, 4)
+	var grid: Array = []
+	for r in ring_count + 1:
+		var phi := PI * float(r) / float(ring_count)
+		var row: Array = []
+		for sg in seg_count + 1:
+			var theta := TAU * float(sg) / float(seg_count) + yaw
+			var nx := sin(phi) * cos(theta)
+			var ny := cos(phi)
+			var nz := sin(phi) * sin(theta)
+			var p := center + Vector3(nx * radii.x, ny * radii.y, nz * radii.z)
+			var n := Vector3(nx / maxf(radii.x, 0.001), ny / maxf(radii.y, 0.001), nz / maxf(radii.z, 0.001)).normalized()
+			row.append({"p": p, "n": n, "t": 1.0 - float(r) / float(ring_count)})
+		grid.append(row)
+	for r in ring_count:
+		for sg in seg_count:
+			var a: Dictionary = grid[r][sg]
+			var b: Dictionary = grid[r + 1][sg]
+			var c: Dictionary = grid[r + 1][sg + 1]
+			var d: Dictionary = grid[r][sg + 1]
+			var ca: Color = color_bottom.lerp(color_top, float(a["t"]))
+			var cb: Color = color_bottom.lerp(color_top, float(b["t"]))
+			var cc: Color = color_bottom.lerp(color_top, float(c["t"]))
+			var cd: Color = color_bottom.lerp(color_top, float(d["t"]))
+			_add_smooth_tri(a["p"], b["p"], c["p"], a["n"], b["n"], c["n"], ca, cb, cc, center)
+			_add_smooth_tri(a["p"], c["p"], d["p"], a["n"], c["n"], d["n"], ca, cc, cd, center)
+
+
+func _add_smooth_tri(a: Vector3, b: Vector3, c: Vector3, na: Vector3, nb: Vector3, nc: Vector3, ca: Color, cb: Color, cc: Color, center: Vector3) -> void:
+	# 保证朝外（相对中心），不依赖顶点顺序
+	var centroid := (a + b + c) / 3.0
+	if (b - a).cross(c - a).dot(centroid - center) < 0.0:
+		var tmp := b
+		b = c
+		c = tmp
+		var tn := nb
+		nb = nc
+		nc = tn
+		var tc := cb
+		cb = cc
+		cc = tc
+	vertices.append(a)
+	vertices.append(b)
+	vertices.append(c)
+	normals.append(na)
+	normals.append(nb)
+	normals.append(nc)
+	colors.append(ca)
+	colors.append(cb)
+	colors.append(cc)
+	uvs.append(Vector2.ZERO)
+	uvs.append(Vector2.ZERO)
+	uvs.append(Vector2.ZERO)
 
 
 func add_box(center: Vector3, size: Vector3, color: Color, yaw: float = 0.0) -> void:
@@ -140,6 +243,7 @@ func commit() -> ArrayMesh:
 	arrays[Mesh.ARRAY_VERTEX] = vertices
 	arrays[Mesh.ARRAY_NORMAL] = normals
 	arrays[Mesh.ARRAY_COLOR] = colors
+	arrays[Mesh.ARRAY_TEX_UV] = uvs
 	var mesh := ArrayMesh.new()
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 	return mesh

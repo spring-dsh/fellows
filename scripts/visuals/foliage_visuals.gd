@@ -2,10 +2,13 @@ class_name FoliageVisuals
 extends RefCounted
 
 ## 低模水墨风格的树木 / 竹丛 / 巨树 / 蕨类 / 灌木 / 草丛 / 小花 / 芦苇 / 卵石 / 云团程序化网格与材质。
-## 全部使用顶点色 + 平面着色（无贴图、无外部资源包）；供地形节点与可砍桂树复用。
+## 树冠改用程序化叶卡图集（运行时生成的 ImageTexture）+ 十字交叉叶卡与深色团簇核心；
+## 草 / 蕨 / 芦苇改为带 alpha 的程序化草叶卡片；云团改为柔边径向渐变贴图卡片。
+## 供地形节点与可砍桂树复用。
 
 const FOLIAGE_SHADER_PATH := "res://scripts/visuals/foliage.gdshader"
 const GRASS_SHADER_PATH := "res://scripts/visuals/grass_wind.gdshader"
+const CLOUD_SHADER_PATH := "res://scripts/visuals/cloud.gdshader"
 
 static var _material_cache: Dictionary = {}
 static var _mesh_cache: Dictionary = {}
@@ -15,6 +18,7 @@ static func get_foliage_material() -> ShaderMaterial:
 	if not _material_cache.has("foliage"):
 		var mat := ShaderMaterial.new()
 		mat.shader = load(FOLIAGE_SHADER_PATH)
+		mat.set_shader_parameter("atlas_tex", ProceduralTextures.get_atlas())
 		_material_cache["foliage"] = mat
 	return _material_cache["foliage"] as ShaderMaterial
 
@@ -25,23 +29,31 @@ static func get_grass_material(sway_strength: float = 0.07) -> ShaderMaterial:
 		var mat := ShaderMaterial.new()
 		mat.shader = load(GRASS_SHADER_PATH)
 		mat.set_shader_parameter("sway_strength", sway_strength)
+		mat.set_shader_parameter("atlas_tex", ProceduralTextures.get_atlas())
 		_material_cache[key] = mat
 	return _material_cache[key] as ShaderMaterial
 
 
-## 云团 / 无光照低模道具材质（顶点色 + 不受光）。
-static func get_cloud_material() -> StandardMaterial3D:
+## 云团材质：柔边云团贴图 + 顶点色渐变（不受光，半透明深度不写入）。
+static func get_cloud_material() -> ShaderMaterial:
 	if not _material_cache.has("cloud"):
-		var mat := StandardMaterial3D.new()
-		mat.vertex_color_use_as_albedo = true
-		mat.vertex_color_is_srgb = false
-		mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-		mat.cull_mode = BaseMaterial3D.CULL_DISABLED
-		mat.roughness = 1.0
-		mat.specular_mode = BaseMaterial3D.SPECULAR_DISABLED
+		var mat := ShaderMaterial.new()
+		mat.shader = load(CLOUD_SHADER_PATH)
+		mat.set_shader_parameter("cloud_tex", ProceduralTextures.get_cloud_soft())
 		_material_cache["cloud"] = mat
-	return _material_cache["cloud"] as StandardMaterial3D
+	return _material_cache["cloud"] as ShaderMaterial
+
+
+# ============================================================================
+# 顶点色工具：alpha=0 表示不透明实体（不走贴图 / alpha scissor），alpha=1 表示走图集叶卡
+# ============================================================================
+
+static func _s(color: Color) -> Color:
+	return Color(color.r, color.g, color.b, 0.0)
+
+
+static func _c(color: Color, alpha: float = 1.0) -> Color:
+	return Color(color.r, color.g, color.b, alpha)
 
 
 static func _shade(color: Color, factor: float) -> Color:
@@ -53,8 +65,9 @@ static func _shade(color: Color, factor: float) -> Color:
 	)
 
 
-## 不规则低模团簇（上下双锥 + 轻微错位），用于阔叶 / 桂树 / 树冠 / 灌木 / 云团。
+## 不规则低模团簇（实体，alpha=0），用于树冠 / 灌木 / 云团核心。
 static func _add_blob(b: LowPolyBuilder, center: Vector3, radius: float, height_top: float, height_bottom: float, segments: int, color: Color, yaw: float) -> void:
+	var col: Color = _s(color)
 	var top := center + Vector3(0.0, height_top, 0.0)
 	var bottom := center - Vector3(0.0, height_bottom, 0.0)
 	for i in segments:
@@ -70,23 +83,71 @@ static func _add_blob(b: LowPolyBuilder, center: Vector3, radius: float, height_
 		var p1 := center + d1 * r1 + Vector3(0.0, y1, 0.0)
 		var outward := (d0 + d1).normalized() + Vector3(0.0, 0.35, 0.0)
 		var shade := 0.90 + 0.16 * (0.5 + 0.5 * sin(float(i) * 1.7 + yaw))
-		var top_col := _shade(color, shade)
-		b.add_triangle(p0, p1, top, top_col, outward)
-		b.add_triangle(p1, p0, bottom, _shade(color, 0.74), Vector3(outward.x, -0.55, outward.z))
+		b.add_triangle(p0, p1, top, _shade(col, shade), outward)
+		b.add_triangle(p1, p0, bottom, _shade(col, 0.74), Vector3(outward.x, -0.55, outward.z))
 
 
-## 树叶调色板（降饱和青绿 / 墨绿）。
+## 单张叶卡：以 center 为中心，按 yaw / pitch / roll 旋转；贴图取自图集 rect。
+static func _add_card(b: LowPolyBuilder, center: Vector3, width: float, height: float, yaw: float, pitch: float, roll: float, color_bottom: Color, color_top: Color, rect: Rect2, alpha: float = 1.0) -> void:
+	var basis := Basis(Vector3.UP, yaw) * Basis(Vector3.RIGHT, pitch) * Basis(Vector3.BACK, roll)
+	var hw := width * 0.5
+	var hh := height * 0.5
+	var bl := center + basis * Vector3(-hw, -hh, 0.0)
+	var br := center + basis * Vector3(hw, -hh, 0.0)
+	var tr := center + basis * Vector3(hw, hh, 0.0)
+	var tl := center + basis * Vector3(-hw, hh, 0.0)
+	var u0 := rect.position.x
+	var u1 := rect.position.x + rect.size.x
+	var v0 := rect.position.y
+	var v1 := rect.position.y + rect.size.y
+	var cb: Color = _c(_shade(color_bottom, 0.92), alpha)
+	var ct: Color = _c(_shade(color_top, 1.04), alpha)
+	var outward := basis * Vector3(0.0, 0.0, 1.0)
+	b.add_quad_uv(bl, br, tr, tl, Vector2(u0, v1), Vector2(u1, v1), Vector2(u1, v0), Vector2(u0, v0), cb, cb, ct, ct, outward)
+
+
+## 十字交叉叶卡（2–3 张）。
+static func _add_cross_cards(b: LowPolyBuilder, center: Vector3, width: float, height: float, yaw: float, pitch: float, color_bottom: Color, color_top: Color, rect: Rect2, count: int = 2, alpha: float = 1.0) -> void:
+	for i in count:
+		var a := yaw + PI * float(i) / float(count)
+		var roll := 0.18 * sin(float(i) * 2.3 + yaw)
+		_add_card(b, center, width, height, a, pitch, roll, color_bottom, color_top, rect, alpha)
+
+
+## 从地面锚点斜伸的卡片（蕨叶 / 草叶）。
+static func _add_anchored_card(b: LowPolyBuilder, base: Vector3, yaw: float, width: float, height: float, tilt: float, color_base: Color, color_tip: Color, rect: Rect2, alpha: float = 1.0) -> void:
+	var d := Vector3(cos(yaw), 0.0, sin(yaw))
+	var right := Vector3(-sin(yaw), 0.0, cos(yaw))
+	var up := Vector3.UP
+	var hw := width * 0.5
+	var lean := d * sin(tilt) * height
+	var rise := up * cos(tilt) * height
+	var bl := base - right * hw
+	var br := base + right * hw
+	var tr := base + lean + rise + right * hw
+	var tl := base + lean + rise - right * hw
+	var u0 := rect.position.x
+	var u1 := rect.position.x + rect.size.x
+	var v0 := rect.position.y
+	var v1 := rect.position.y + rect.size.y
+	var cb: Color = _c(color_base, alpha)
+	var ct: Color = _c(color_tip, alpha)
+	var outward := d + Vector3(0.0, 0.6, 0.0)
+	b.add_quad_uv(bl, br, tr, tl, Vector2(u0, v1), Vector2(u1, v1), Vector2(u1, v0), Vector2(u0, v0), cb, cb, ct, ct, outward)
+
+
+## 树叶调色板（青绿 / 墨绿，略提亮以配合叶卡透光感）。
 static func _leaf_colors() -> Array[Color]:
 	return [
-		Color(0.06, 0.18, 0.14),
-		Color(0.09, 0.24, 0.18),
-		Color(0.13, 0.31, 0.22),
-		Color(0.20, 0.40, 0.26),
-		Color(0.31, 0.47, 0.28),
+		Color(0.07, 0.20, 0.15),
+		Color(0.11, 0.28, 0.19),
+		Color(0.17, 0.37, 0.23),
+		Color(0.27, 0.47, 0.28),
+		Color(0.40, 0.56, 0.32),
 	]
 
 
-## 190 棵视觉树：variant 0 三层锥形针叶树，1 多团簇阔叶树，2 伞盖古木，3 虬枝老松。
+## 190 棵视觉树：variant 0 针叶树，1 多团簇阔叶树，2 伞盖古木，3 虬枝老松。
 static func build_forest_tree_mesh(variant: int) -> ArrayMesh:
 	var key := "forest_tree_%d" % variant
 	if _mesh_cache.has(key):
@@ -103,70 +164,109 @@ static func build_forest_tree_mesh(variant: int) -> ArrayMesh:
 	var leaf_tip: Color = lc[4]
 
 	if variant == 0:
-		# 三层锥形针叶树（带根部外扩、侧枝与错位树冠）
-		b.add_prism(Vector3.ZERO, 0.56, 0.40, 0.36, 6, trunk_dark, 0.3, false)
-		b.add_prism(Vector3(0.0, 0.30, 0.0), 0.40, 0.22, 2.55, 6, trunk, 0.0, false)
-		b.add_box(Vector3(0.38, 2.25, 0.08), Vector3(0.95, 0.16, 0.16), trunk_light, 0.4)
-		b.add_box(Vector3(-0.36, 2.45, -0.12), Vector3(0.85, 0.15, 0.15), trunk_light, -0.55)
-		b.add_cone(Vector3(0.0, 1.80, 0.0), 2.65, 3.25, 7, leaf_deep, 0.0)
-		b.add_cone(Vector3(0.82, 1.65, 0.35), 1.55, 2.55, 6, leaf_dark, 0.6)
-		b.add_cone(Vector3(-0.72, 1.85, -0.38), 1.40, 2.40, 6, leaf_mid, 1.1)
-		b.add_cone(Vector3(0.0, 3.20, 0.0), 2.05, 3.15, 7, leaf_dark, 0.45)
-		b.add_cone(Vector3(-0.42, 3.55, 0.30), 1.20, 2.30, 6, leaf_mid, 0.9)
-		b.add_cone(Vector3(0.0, 4.80, 0.0), 1.42, 3.05, 7, leaf_mid, 0.9)
-		b.add_cone(Vector3(0.30, 5.35, -0.22), 0.85, 1.95, 6, leaf_light, 0.3)
-		b.add_cone(Vector3(0.0, 6.30, 0.0), 0.72, 1.75, 6, leaf_light, 0.15)
-		b.add_cone(Vector3(0.0, 7.05, 0.0), 0.36, 1.05, 5, leaf_tip, 0.5)
+		# 针叶树：分层松针叶卡 + 深色小核心，不再用纯几何锥
+		b.add_prism(Vector3.ZERO, 0.62, 0.42, 0.42, 7, _s(trunk_dark), 0.3, false)
+		b.add_prism(Vector3(0.0, 0.30, 0.0), 0.40, 0.14, 4.2, 7, _s(trunk), 0.0, false)
+		b.add_box(Vector3(0.40, 2.25, 0.08), Vector3(0.95, 0.15, 0.15), _s(trunk_light), 0.4)
+		b.add_box(Vector3(-0.38, 2.65, -0.12), Vector3(0.85, 0.14, 0.14), _s(trunk_light), -0.55)
+		var tier_y := [1.45, 2.45, 3.45, 4.45, 5.4, 6.25, 7.0]
+		var tier_w := [2.9, 2.8, 2.5, 2.2, 1.8, 1.4, 1.0]
+		var tier_h := [1.9, 2.0, 2.0, 1.9, 1.7, 1.45, 1.15]
+		var tier_col := [leaf_deep, leaf_dark, leaf_dark, leaf_mid, leaf_mid, leaf_light, leaf_tip]
+		for t in tier_y.size():
+			var y: float = tier_y[t]
+			var w: float = tier_w[t]
+			var h: float = tier_h[t]
+			var col: Color = tier_col[t]
+			# 深色小核心，保证树冠不透光
+			if t < 5:
+				_add_blob(b, Vector3(0.0, y, 0.0), w * 0.34, h * 0.34, h * 0.32, 6, _shade(col, 0.78), float(t) * 0.7)
+			for k in 3:
+				var a := TAU * float(k) / 3.0 + float(t) * 0.8
+				var off := Vector3(cos(a), 0.0, sin(a)) * (w * 0.12)
+				_add_card(b, Vector3(0.0, y + h * 0.42, 0.0) + off, w, h, a, 0.30 + 0.10 * float(t % 2), 0.22 * (1.0 if k % 2 == 0 else -1.0),
+					_shade(col, 0.86), _shade(col, 1.06), ProceduralTextures.RECT_NEEDLE)
 	elif variant == 1:
-		# 阔叶团簇树：多团簇 + 粗侧枝，树冠更自然不规则
-		b.add_prism(Vector3.ZERO, 0.58, 0.42, 0.36, 6, trunk_dark, 0.2, false)
-		b.add_prism(Vector3(0.0, 0.30, 0.0), 0.42, 0.25, 2.80, 6, trunk, 0.0, false)
-		b.add_box(Vector3(0.48, 2.65, 0.08), Vector3(1.35, 0.18, 0.18), trunk_light, 0.38)
-		b.add_box(Vector3(-0.46, 2.85, -0.14), Vector3(1.25, 0.17, 0.17), trunk_light, -0.52)
-		b.add_box(Vector3(0.05, 3.25, -0.42), Vector3(0.18, 0.16, 1.05), trunk_light, 0.8)
-		_add_blob(b, Vector3(-0.95, 3.65, 0.30), 1.80, 1.55, 1.35, 7, leaf_dark, 0.0)
-		_add_blob(b, Vector3(0.95, 3.80, -0.20), 1.72, 1.50, 1.30, 7, leaf_mid, 0.5)
-		_add_blob(b, Vector3(0.05, 4.75, 0.30), 1.98, 1.75, 1.55, 7, leaf_mid, 0.9)
-		_add_blob(b, Vector3(0.0, 3.20, -0.78), 1.55, 1.35, 1.25, 6, leaf_deep, 1.2)
-		_add_blob(b, Vector3(-0.32, 4.30, 0.92), 1.42, 1.25, 1.15, 6, leaf_light, 0.7)
-		_add_blob(b, Vector3(0.30, 5.70, -0.05), 1.28, 1.40, 1.15, 6, leaf_light, 0.2)
-		_add_blob(b, Vector3(0.55, 4.95, 0.55), 1.05, 1.05, 0.95, 5, leaf_tip, 0.4)
+		# 阔叶团簇树：深色团簇核心 + 叶卡包裹
+		b.add_prism(Vector3.ZERO, 0.64, 0.42, 0.42, 7, _s(trunk_dark), 0.2, false)
+		b.add_prism(Vector3(0.0, 0.30, 0.0), 0.42, 0.20, 3.3, 7, _s(trunk), 0.0, false)
+		b.add_box(Vector3(0.48, 2.65, 0.08), Vector3(1.35, 0.17, 0.17), _s(trunk_light), 0.38)
+		b.add_box(Vector3(-0.46, 2.85, -0.14), Vector3(1.25, 0.16, 0.16), _s(trunk_light), -0.52)
+		b.add_box(Vector3(0.05, 3.25, -0.42), Vector3(0.17, 0.15, 1.05), _s(trunk_light), 0.8)
+		var clusters := [
+			[Vector3(-0.95, 3.65, 0.30), 1.70, leaf_dark],
+			[Vector3(0.95, 3.80, -0.20), 1.62, leaf_mid],
+			[Vector3(0.05, 4.75, 0.30), 1.88, leaf_mid],
+			[Vector3(0.0, 3.20, -0.78), 1.48, leaf_deep],
+			[Vector3(-0.32, 4.30, 0.92), 1.35, leaf_light],
+			[Vector3(0.30, 5.70, -0.05), 1.22, leaf_light],
+			[Vector3(0.55, 4.95, 0.55), 1.00, leaf_tip],
+		]
+		for ci in clusters.size():
+			var c: Array = clusters[ci]
+			var center: Vector3 = c[0]
+			var r: float = c[1]
+			var col: Color = c[2]
+			_add_blob(b, center, r * 0.72, r * 0.62, r * 0.56, 6, _shade(col, 0.72), float(ci) * 0.9)
+			_add_cross_cards(b, center + Vector3(0.0, 0.15, 0.0), r * 2.25, r * 2.05, float(ci) * 1.3, 0.18 * sin(float(ci)), _shade(col, 0.82), _shade(col, 1.08), ProceduralTextures.RECT_BROAD, 2)
 	elif variant == 2:
-		# 伞盖古木：纤细高干 + 分层平展树冠
-		b.add_prism(Vector3.ZERO, 0.52, 0.38, 0.40, 6, trunk_dark, 0.1, false)
-		b.add_prism(Vector3(0.0, 0.34, 0.0), 0.38, 0.17, 4.30, 6, trunk, 0.0, false)
-		b.add_prism(Vector3(0.05, 4.55, 0.0), 0.17, 0.09, 2.4, 5, trunk_light, 0.3, false)
-		b.add_box(Vector3(0.50, 4.45, 0.10), Vector3(1.40, 0.15, 0.16), trunk_light, 0.30)
-		b.add_box(Vector3(-0.48, 5.05, -0.12), Vector3(1.30, 0.14, 0.15), trunk_light, -0.42)
-		# 三层伞状树冠：大而扁的团簇
-		_add_blob(b, Vector3(0.0, 4.95, 0.0), 2.55, 0.88, 0.62, 8, leaf_dark, 0.0)
-		_add_blob(b, Vector3(-1.30, 5.15, 0.25), 1.65, 0.62, 0.50, 6, leaf_mid, 0.5)
-		_add_blob(b, Vector3(1.35, 5.25, -0.20), 1.60, 0.60, 0.48, 6, leaf_mid, 1.1)
-		_add_blob(b, Vector3(0.0, 6.15, 0.15), 2.05, 0.82, 0.58, 8, leaf_mid, 0.3)
-		_add_blob(b, Vector3(-0.85, 6.35, -0.55), 1.25, 0.58, 0.42, 6, leaf_light, 0.8)
-		_add_blob(b, Vector3(0.95, 6.55, 0.35), 1.15, 0.55, 0.42, 6, leaf_light, 0.2)
-		_add_blob(b, Vector3(0.05, 7.20, -0.05), 1.10, 0.75, 0.50, 6, leaf_tip, 0.6)
+		# 伞盖古木：高干 + 分层平展叶卡
+		b.add_prism(Vector3.ZERO, 0.58, 0.38, 0.44, 7, _s(trunk_dark), 0.1, false)
+		b.add_prism(Vector3(0.0, 0.34, 0.0), 0.38, 0.16, 4.35, 7, _s(trunk), 0.0, false)
+		b.add_prism(Vector3(0.05, 4.55, 0.0), 0.17, 0.08, 2.55, 6, _s(trunk_light), 0.3, false)
+		b.add_box(Vector3(0.50, 4.45, 0.10), Vector3(1.50, 0.14, 0.15), _s(trunk_light), 0.30)
+		b.add_box(Vector3(-0.48, 5.05, -0.12), Vector3(1.40, 0.13, 0.14), _s(trunk_light), -0.42)
+		var layers := [
+			[Vector3(0.0, 5.0, 0.0), 2.55, 1.75, leaf_dark],
+			[Vector3(-1.20, 5.55, 0.20), 1.85, 1.55, leaf_mid],
+			[Vector3(1.25, 5.65, -0.20), 1.80, 1.55, leaf_mid],
+			[Vector3(0.05, 6.35, 0.12), 2.25, 1.65, leaf_mid],
+			[Vector3(-0.80, 6.85, -0.40), 1.45, 1.45, leaf_light],
+			[Vector3(0.90, 7.05, 0.30), 1.35, 1.45, leaf_tip],
+		]
+		for li in layers.size():
+			var l: Array = layers[li]
+			var center: Vector3 = l[0]
+			var r: float = l[1]
+			var hh: float = l[2]
+			var col: Color = l[3]
+			_add_blob(b, center, r * 0.66, hh * 0.24, hh * 0.20, 8, _shade(col, 0.72), float(li) * 0.7)
+			# 两片接近水平展开的叶卡（俯视有伞盖感）+ 一片竖直叶卡（侧视有厚度）
+			_add_card(b, center + Vector3(0.0, 0.10, 0.0), r * 2.1, hh * 1.9, float(li) * 1.1, 1.18, 0.15, _shade(col, 0.82), _shade(col, 1.06), ProceduralTextures.RECT_BROAD)
+			_add_card(b, center + Vector3(0.0, 0.10, 0.0), r * 2.1, hh * 1.9, float(li) * 1.1 + PI * 0.5, 1.18, -0.15, _shade(col, 0.82), _shade(col, 1.06), ProceduralTextures.RECT_BROAD)
+			_add_cross_cards(b, center + Vector3(0.0, 0.22, 0.0), r * 1.8, hh * 1.35, float(li) * 0.9 + 0.5, 0.12, _shade(col, 0.84), _shade(col, 1.08), ProceduralTextures.RECT_BROAD, 2)
 	elif variant == 3:
-		# 虬枝老松：粗壮弯曲树干 + 平顶松针云片
-		b.add_prism(Vector3.ZERO, 0.62, 0.46, 0.45, 6, trunk_dark, 0.2, false)
-		b.add_prism(Vector3(0.0, 0.36, 0.0), 0.46, 0.30, 1.80, 6, trunk, 0.0, false)
-		b.add_prism(Vector3(0.25, 2.0, -0.12), 0.30, 0.23, 1.65, 6, trunk, 0.3, false)
-		b.add_prism(Vector3(0.42, 3.45, -0.22), 0.23, 0.17, 1.70, 5, trunk_light, 0.1, false)
-		b.add_box(Vector3(1.15, 2.65, 0.12), Vector3(1.75, 0.18, 0.18), trunk_light, 0.18)
-		b.add_box(Vector3(-0.80, 3.25, 0.22), Vector3(1.60, 0.16, 0.16), trunk_light, -0.30)
-		b.add_box(Vector3(0.30, 4.15, 0.85), Vector3(0.16, 0.14, 1.50), trunk_light, 0.5)
-		_add_blob(b, Vector3(1.65, 3.05, 0.30), 1.75, 0.62, 0.46, 7, leaf_dark, 0.0)
-		_add_blob(b, Vector3(-1.45, 3.65, 0.35), 1.70, 0.58, 0.46, 7, leaf_mid, 0.6)
-		_add_blob(b, Vector3(0.38, 4.15, 1.15), 1.45, 0.55, 0.42, 6, leaf_mid, 1.0)
-		_add_blob(b, Vector3(0.25, 4.95, -0.20), 2.25, 0.82, 0.56, 8, leaf_dark, 0.3)
-		_add_blob(b, Vector3(-0.35, 5.45, 0.20), 1.42, 0.72, 0.48, 6, leaf_light, 0.9)
-		_add_blob(b, Vector3(0.85, 5.85, -0.25), 1.05, 0.58, 0.42, 5, leaf_tip, 0.2)
+		# 虬枝老松：弯曲树干 + 平顶松针叶卡
+		b.add_prism(Vector3.ZERO, 0.68, 0.46, 0.48, 7, _s(trunk_dark), 0.2, false)
+		b.add_prism(Vector3(0.0, 0.36, 0.0), 0.46, 0.30, 1.80, 7, _s(trunk), 0.0, false)
+		b.add_prism(Vector3(0.25, 2.0, -0.12), 0.30, 0.23, 1.65, 7, _s(trunk), 0.3, false)
+		b.add_prism(Vector3(0.42, 3.45, -0.22), 0.23, 0.15, 2.05, 6, _s(trunk_light), 0.1, false)
+		b.add_box(Vector3(1.15, 2.65, 0.12), Vector3(1.80, 0.16, 0.16), _s(trunk_light), 0.18)
+		b.add_box(Vector3(-0.80, 3.25, 0.22), Vector3(1.65, 0.15, 0.15), _s(trunk_light), -0.30)
+		b.add_box(Vector3(0.30, 4.15, 0.85), Vector3(0.15, 0.13, 1.55), _s(trunk_light), 0.5)
+		var pads := [
+			[Vector3(1.55, 3.05, 0.30), 1.55, leaf_dark],
+			[Vector3(-1.38, 3.65, 0.35), 1.50, leaf_mid],
+			[Vector3(0.38, 4.15, 1.10), 1.30, leaf_mid],
+			[Vector3(0.25, 4.95, -0.20), 2.00, leaf_dark],
+			[Vector3(-0.35, 5.45, 0.20), 1.35, leaf_light],
+			[Vector3(0.85, 5.85, -0.25), 1.05, leaf_tip],
+		]
+		for pi in pads.size():
+			var p: Array = pads[pi]
+			var center: Vector3 = p[0]
+			var r: float = p[1]
+			var col: Color = p[2]
+			_add_blob(b, center, r * 0.74, r * 0.24, r * 0.20, 8, _shade(col, 0.72), float(pi) * 0.8)
+			_add_card(b, center + Vector3(0.0, 0.12, 0.0), r * 2.25, r * 2.0, float(pi) * 0.9, 1.12, 0.12, _shade(col, 0.82), _shade(col, 1.06), ProceduralTextures.RECT_NEEDLE)
+			_add_card(b, center + Vector3(0.0, 0.12, 0.0), r * 2.25, r * 2.0, float(pi) * 0.9 + PI * 0.5, 1.12, -0.12, _shade(col, 0.82), _shade(col, 1.06), ProceduralTextures.RECT_NEEDLE)
+			_add_cross_cards(b, center + Vector3(0.0, 0.28, 0.0), r * 1.9, r * 1.45, float(pi) * 0.7 + 0.4, 0.10, _shade(col, 0.84), _shade(col, 1.08), ProceduralTextures.RECT_NEEDLE, 2)
 	var mesh := b.commit()
 	_mesh_cache[key] = mesh
 	return mesh
 
 
-## 可砍桂树：团簇树冠偏金黄 / 桂黄 + 橙红桂果，和绿色视觉树一眼区分。
+## 可砍桂树：叶卡 + 团簇核心为金黄 / 桂黄 + 橙红桂果，和绿色视觉树一眼区分。
 static func build_gui_tree_mesh() -> ArrayMesh:
 	if _mesh_cache.has("gui_tree"):
 		return _mesh_cache["gui_tree"] as ArrayMesh
@@ -174,25 +274,35 @@ static func build_gui_tree_mesh() -> ArrayMesh:
 	var trunk_dark := Color(0.25, 0.17, 0.10)
 	var trunk := Color(0.37, 0.25, 0.14)
 	var trunk_light := Color(0.49, 0.34, 0.19)
-	var gold_deep := Color(0.44, 0.35, 0.12)
-	var gold_dark := Color(0.60, 0.46, 0.15)
-	var gold_mid := Color(0.74, 0.58, 0.20)
-	var gold_light := Color(0.88, 0.72, 0.30)
-	var gold_tip := Color(0.95, 0.83, 0.44)
+	var gold_deep := Color(0.46, 0.36, 0.12)
+	var gold_dark := Color(0.64, 0.49, 0.16)
+	var gold_mid := Color(0.80, 0.63, 0.22)
+	var gold_light := Color(0.94, 0.78, 0.34)
+	var gold_tip := Color(1.0, 0.89, 0.50)
 	var fruit := Color(0.86, 0.40, 0.14)
 	var fruit_light := Color(0.95, 0.57, 0.20)
 
-	b.add_prism(Vector3.ZERO, 0.56, 0.42, 0.35, 6, trunk_dark, 0.25, false)
-	b.add_prism(Vector3(0.0, 0.30, 0.0), 0.42, 0.26, 2.85, 6, trunk, 0.0, false)
-	b.add_box(Vector3(0.45, 2.65, 0.06), Vector3(1.25, 0.18, 0.18), trunk_light, 0.42)
-	b.add_box(Vector3(-0.44, 2.85, -0.12), Vector3(1.20, 0.17, 0.17), trunk_light, -0.5)
-	_add_blob(b, Vector3(-0.90, 3.55, 0.25), 1.78, 1.50, 1.30, 7, gold_dark, 0.0)
-	_add_blob(b, Vector3(0.92, 3.70, -0.18), 1.72, 1.48, 1.28, 7, gold_mid, 0.5)
-	_add_blob(b, Vector3(0.08, 4.70, 0.25), 1.95, 1.72, 1.50, 7, gold_mid, 0.9)
-	_add_blob(b, Vector3(0.0, 3.15, -0.75), 1.52, 1.30, 1.20, 6, gold_deep, 1.2)
-	_add_blob(b, Vector3(-0.30, 4.20, 0.88), 1.38, 1.22, 1.10, 6, gold_light, 0.7)
-	_add_blob(b, Vector3(0.28, 5.55, -0.05), 1.25, 1.35, 1.10, 6, gold_light, 0.2)
-	_add_blob(b, Vector3(0.52, 4.85, 0.50), 1.00, 1.00, 0.90, 5, gold_tip, 0.4)
+	b.add_prism(Vector3.ZERO, 0.62, 0.42, 0.42, 7, _s(trunk_dark), 0.25, false)
+	b.add_prism(Vector3(0.0, 0.30, 0.0), 0.42, 0.20, 3.2, 7, _s(trunk), 0.0, false)
+	b.add_box(Vector3(0.45, 2.65, 0.06), Vector3(1.25, 0.17, 0.17), _s(trunk_light), 0.42)
+	b.add_box(Vector3(-0.44, 2.85, -0.12), Vector3(1.20, 0.16, 0.16), _s(trunk_light), -0.5)
+	var clusters := [
+		[Vector3(-0.90, 3.55, 0.25), 1.70, gold_dark],
+		[Vector3(0.92, 3.70, -0.18), 1.64, gold_mid],
+		[Vector3(0.08, 4.70, 0.25), 1.86, gold_mid],
+		[Vector3(0.0, 3.15, -0.75), 1.46, gold_deep],
+		[Vector3(-0.30, 4.20, 0.88), 1.32, gold_light],
+		[Vector3(0.28, 5.55, -0.05), 1.20, gold_light],
+		[Vector3(0.52, 4.85, 0.50), 0.98, gold_tip],
+	]
+	for ci in clusters.size():
+		var c: Array = clusters[ci]
+		var center: Vector3 = c[0]
+		var r: float = c[1]
+		var col: Color = c[2]
+		_add_blob(b, center, r * 0.72, r * 0.62, r * 0.56, 6, _shade(col, 0.74), float(ci) * 0.9)
+		_add_cross_cards(b, center + Vector3(0.0, 0.15, 0.0), r * 2.25, r * 2.05, float(ci) * 1.3, 0.18 * sin(float(ci)),
+			_shade(col, 0.84), _shade(col, 1.08), ProceduralTextures.RECT_BROAD_B, 2)
 	var fruits := [
 		Vector3(-1.45, 3.55, 0.75), Vector3(-0.85, 4.95, 0.95), Vector3(1.25, 3.25, 0.55),
 		Vector3(1.55, 4.45, -0.35), Vector3(0.25, 5.25, 0.65), Vector3(-0.55, 4.60, -1.05),
@@ -202,13 +312,13 @@ static func build_gui_tree_mesh() -> ArrayMesh:
 	for i in fruits.size():
 		var p: Vector3 = fruits[i]
 		var col: Color = fruit if i % 2 == 0 else fruit_light
-		b.add_box(p, Vector3(0.22, 0.22, 0.22), col, float(i) * 0.7)
+		b.add_ellipsoid(p, Vector3(0.14, 0.14, 0.14), 4, 6, _shade(_s(col), 1.15), _s(_shade(col, 0.72)), float(i) * 0.7)
 	var mesh := b.commit()
 	_mesh_cache["gui_tree"] = mesh
 	return mesh
 
 
-## 竹林单丛：5 根细长竹竿 + 竹节 + 顶部竹叶簇（约 190 三角/丛）。
+## 竹林单丛：5 根细长竹竿 + 竹节 + 顶部竹叶卡片（约 100 三角/丛）。
 static func build_bamboo_mesh() -> ArrayMesh:
 	if _mesh_cache.has("bamboo"):
 		return _mesh_cache["bamboo"] as ArrayMesh
@@ -237,28 +347,24 @@ static func build_bamboo_mesh() -> ArrayMesh:
 		var mid := base + dir * seg_h + Vector3(0.0, seg_h, 0.0)
 		var top := mid + dir * seg_h + Vector3(0.0, seg_h, 0.0)
 		var c_upper: Color = stalk_light if i % 2 == 0 else stalk
-		# 下段 / 上段竹竿
-		b.add_prism(base, r0, r0 * 0.82, seg_h, 4, stalk, float(i) * 0.4, false)
-		b.add_prism(mid, r0 * 0.80, r1, seg_h, 4, c_upper, float(i) * 0.4 + 0.2, false)
-		# 竹节箍
-		b.add_prism(base + Vector3(0.0, seg_h - 0.06, 0.0), r0 * 1.28, r0 * 1.28, 0.08, 4, node_col, 0.0, true)
-		b.add_prism(mid + Vector3(0.0, seg_h - 0.06, 0.0), r0 * 1.15, r0 * 1.15, 0.08, 4, node_col, 0.0, true)
-		# 顶部竹叶簇：每竿 4 片斜伸细叶
-		for k in 4:
-			var a := float(i) * 0.9 + float(k) * 1.45
-			var d := Vector3(cos(a), 0.0, sin(a))
-			var side := Vector3(-d.z, 0.0, d.x)
-			var root := top + Vector3(0.0, -0.25 - float(k % 2) * 0.38, 0.0)
-			var tip := root + d * 0.95 + Vector3(0.0, 0.30 + 0.12 * float(k % 2), 0.0)
-			var lc: Color = leaf_dark if k == 0 else (leaf_mid if k < 3 else leaf_light)
-			b.add_triangle_colors(root, root + side * 0.12, tip, _shade(lc, 0.8), _shade(lc, 0.9), _shade(lc, 1.12), Vector3(0.0, 0.8, 0.0) + d * 0.3)
-			b.add_triangle_colors(root, tip, root - side * 0.12, _shade(lc, 0.8), _shade(lc, 1.12), _shade(lc, 0.9), Vector3(0.0, 0.8, 0.0) + d * 0.3)
+		b.add_prism(base, r0, r0 * 0.82, seg_h, 5, _s(stalk), float(i) * 0.4, false)
+		b.add_prism(mid, r0 * 0.80, r1, seg_h, 5, _s(c_upper), float(i) * 0.4 + 0.2, false)
+		b.add_prism(base + Vector3(0.0, seg_h - 0.06, 0.0), r0 * 1.28, r0 * 1.28, 0.08, 5, _s(node_col), 0.0, true)
+		b.add_prism(mid + Vector3(0.0, seg_h - 0.06, 0.0), r0 * 1.15, r0 * 1.15, 0.08, 5, _s(node_col), 0.0, true)
+		# 顶部竹叶卡片（十字两片）
+		var lc: Color = leaf_dark if i % 2 == 0 else leaf_mid
+		_add_cross_cards(b, top + Vector3(0.0, -0.25, 0.0), 1.18, 1.15, float(i) * 0.9 + 0.3, 0.12,
+			_shade(lc, 0.80), _shade(leaf_light, 0.96), ProceduralTextures.RECT_BAMBOO, 2)
+		# 中段小枝叶卡
+		if i % 2 == 1:
+			_add_cross_cards(b, mid + Vector3(0.0, 0.7, 0.0), 0.92, 0.92, float(i) * 1.3, 0.2,
+				_shade(leaf_dark, 0.85), _shade(leaf_mid, 0.96), ProceduralTextures.RECT_BAMBOO, 2)
 	var mesh := b.commit()
 	_mesh_cache["bamboo"] = mesh
 	return mesh
 
 
-## 巨树：粗干、板根、舒展侧枝与多层巨型树冠（约 360 三角）。
+## 巨树：粗干、板根、舒展侧枝与多层巨型叶卡树冠（约 360 三角）。
 static func build_giant_tree_mesh() -> ArrayMesh:
 	if _mesh_cache.has("giant_tree"):
 		return _mesh_cache["giant_tree"] as ArrayMesh
@@ -272,68 +378,67 @@ static func build_giant_tree_mesh() -> ArrayMesh:
 	var leaf_mid: Color = lc[2]
 	var leaf_light: Color = lc[3]
 	var leaf_tip: Color = lc[4]
-	# 板根
 	for i in 5:
 		var a := TAU * float(i) / 5.0 + 0.3
 		var d := Vector3(cos(a), 0.0, sin(a))
-		b.add_box(d * 1.15 + Vector3(0.0, 0.55, 0.0), Vector3(0.65, 1.35, 1.95), bark_dark, -a + PI * 0.5)
-	# 主干（分节略收分）
-	b.add_prism(Vector3.ZERO, 1.20, 0.82, 3.2, 7, bark_dark, 0.2, false)
-	b.add_prism(Vector3(0.0, 3.0, 0.0), 0.82, 0.58, 4.2, 7, bark, 0.0, false)
-	b.add_prism(Vector3(0.15, 7.0, -0.1), 0.58, 0.38, 4.4, 6, bark, 0.4, false)
-	# 侧枝
-	b.add_box(Vector3(2.05, 7.7, 0.35), Vector3(4.2, 0.42, 0.44), bark_light, 0.35)
-	b.add_box(Vector3(-2.15, 8.4, -0.45), Vector3(4.3, 0.40, 0.42), bark_light, -0.42)
-	b.add_box(Vector3(0.35, 9.2, -2.05), Vector3(0.44, 0.40, 4.2), bark_light, 0.45)
-	b.add_box(Vector3(0.25, 8.8, 2.15), Vector3(0.42, 0.38, 4.0), bark_light, -0.38)
-	b.add_box(Vector3(0.9, 10.7, 0.6), Vector3(3.0, 0.34, 0.34), bark_light, 0.6)
-	b.add_box(Vector3(-0.85, 11.0, 0.5), Vector3(2.8, 0.32, 0.34), bark_light, -0.5)
-	# 多层巨型树冠
-	_add_blob(b, Vector3(3.6, 9.0, 0.8), 3.35, 1.55, 1.20, 8, leaf_dark, 0.0)
-	_add_blob(b, Vector3(-3.7, 9.7, -0.5), 3.30, 1.50, 1.15, 8, leaf_mid, 0.5)
-	_add_blob(b, Vector3(0.5, 9.5, -3.5), 3.10, 1.45, 1.10, 8, leaf_dark, 0.9)
-	_add_blob(b, Vector3(0.4, 9.1, 3.6), 3.05, 1.40, 1.10, 8, leaf_mid, 1.3)
-	_add_blob(b, Vector3(-1.4, 12.0, 1.6), 3.10, 1.65, 1.25, 8, leaf_mid, 0.2)
-	_add_blob(b, Vector3(1.8, 12.3, -1.4), 3.00, 1.60, 1.20, 8, leaf_light, 0.7)
-	_add_blob(b, Vector3(0.0, 13.1, 0.2), 4.15, 2.15, 1.65, 9, leaf_mid, 0.4)
-	_add_blob(b, Vector3(2.3, 13.5, 1.9), 2.50, 1.45, 1.05, 7, leaf_light, 1.1)
-	_add_blob(b, Vector3(-2.4, 13.7, -1.5), 2.45, 1.40, 1.05, 7, leaf_light, 0.6)
-	_add_blob(b, Vector3(0.5, 15.0, 0.4), 2.75, 1.95, 1.30, 8, leaf_tip, 0.0)
-	_add_blob(b, Vector3(-0.9, 15.8, -0.6), 1.75, 1.30, 0.95, 6, leaf_tip, 0.8)
+		b.add_box(d * 1.15 + Vector3(0.0, 0.55, 0.0), Vector3(0.65, 1.35, 1.95), _s(bark_dark), -a + PI * 0.5)
+	b.add_prism(Vector3.ZERO, 1.20, 0.82, 3.2, 8, _s(bark_dark), 0.2, false)
+	b.add_prism(Vector3(0.0, 3.0, 0.0), 0.82, 0.58, 4.2, 8, _s(bark), 0.0, false)
+	b.add_prism(Vector3(0.15, 7.0, -0.1), 0.58, 0.38, 4.4, 7, _s(bark), 0.4, false)
+	b.add_box(Vector3(2.05, 7.7, 0.35), Vector3(4.2, 0.42, 0.44), _s(bark_light), 0.35)
+	b.add_box(Vector3(-2.15, 8.4, -0.45), Vector3(4.3, 0.40, 0.42), _s(bark_light), -0.42)
+	b.add_box(Vector3(0.35, 9.2, -2.05), Vector3(0.44, 0.40, 4.2), _s(bark_light), 0.45)
+	b.add_box(Vector3(0.25, 8.8, 2.15), Vector3(0.42, 0.38, 4.0), _s(bark_light), -0.38)
+	b.add_box(Vector3(0.9, 10.7, 0.6), Vector3(3.0, 0.34, 0.34), _s(bark_light), 0.6)
+	b.add_box(Vector3(-0.85, 11.0, 0.5), Vector3(2.8, 0.32, 0.34), _s(bark_light), -0.5)
+	var clusters := [
+		[Vector3(3.6, 9.0, 0.8), 3.2, leaf_dark],
+		[Vector3(-3.7, 9.7, -0.5), 3.15, leaf_mid],
+		[Vector3(0.5, 9.5, -3.5), 3.0, leaf_dark],
+		[Vector3(0.4, 9.1, 3.6), 2.95, leaf_mid],
+		[Vector3(-1.4, 12.0, 1.6), 3.0, leaf_mid],
+		[Vector3(1.8, 12.3, -1.4), 2.9, leaf_light],
+		[Vector3(0.0, 13.1, 0.2), 3.9, leaf_mid],
+		[Vector3(2.3, 13.5, 1.9), 2.4, leaf_light],
+		[Vector3(-2.4, 13.7, -1.5), 2.35, leaf_light],
+		[Vector3(0.5, 15.0, 0.4), 2.6, leaf_tip],
+		[Vector3(-0.9, 15.8, -0.6), 1.7, leaf_tip],
+	]
+	for ci in clusters.size():
+		var c: Array = clusters[ci]
+		var center: Vector3 = c[0]
+		var r: float = c[1]
+		var col: Color = c[2]
+		_add_blob(b, center, r * 0.72, r * 0.52, r * 0.44, 7, _shade(col, 0.72), float(ci) * 0.8)
+		_add_cross_cards(b, center + Vector3(0.0, 0.3, 0.0), r * 2.2, r * 2.0, float(ci) * 1.2, 0.18 * sin(float(ci)),
+			_shade(col, 0.80), _shade(col, 1.08), ProceduralTextures.RECT_BROAD, 2)
 	var mesh := b.commit()
 	_mesh_cache["giant_tree"] = mesh
 	return mesh
 
 
-## 林下蕨类：6 片拱形羽叶（每片两节，叶色由深到亮）。
+## 林下蕨类：7 片拱形羽叶卡片围成莲座（不再是几何条片）。
 static func build_fern_mesh() -> ArrayMesh:
 	if _mesh_cache.has("fern"):
 		return _mesh_cache["fern"] as ArrayMesh
 	var b := LowPolyBuilder.new()
 	var base_col := Color(0.08, 0.22, 0.13)
 	var mid_col := Color(0.17, 0.36, 0.19)
-	var tip_col := Color(0.34, 0.50, 0.27)
-	for i in 6:
-		var a := TAU * float(i) / 6.0 + 0.25
-		var d := Vector3(cos(a), 0.0, sin(a))
-		var side := Vector3(-d.z, 0.0, d.x)
-		var p0 := d * 0.06
-		var p1 := d * 0.42 + Vector3(0.0, 0.34, 0.0)
-		var p2 := d * 0.82 + Vector3(0.0, 0.40, 0.0)
-		var p3 := d * 1.10 + Vector3(0.0, 0.22, 0.0)
-		var w := 0.17
-		var up := Vector3(0.0, 1.0, 0.0)
-		# 第一节较窄，第二节变宽再收尖
-		b.add_quad_colors(p0 - side * 0.05, p0 + side * 0.05, p1 + side * w, p1 - side * w, base_col, base_col, mid_col, mid_col, up)
-		b.add_triangle_colors(p1 - side * w, p1 + side * w, p3, mid_col, mid_col, tip_col, up)
-		b.add_triangle_colors(p1 + side * w, p2 + side * w * 0.55, p3, mid_col, mid_col, tip_col, up)
-		b.add_triangle_colors(p1 - side * w, p3, p2 - side * w * 0.55, mid_col, tip_col, mid_col, up)
+	var tip_col := Color(0.36, 0.52, 0.28)
+	for i in 7:
+		var a := TAU * float(i) / 7.0 + 0.22
+		var tilt := 0.62 + 0.20 * float(i % 2)
+		var col_tip: Color = tip_col if i % 2 == 0 else mid_col
+		_add_anchored_card(b, Vector3(0.0, -0.02, 0.0), a, 0.62, 0.92, tilt, base_col, col_tip, ProceduralTextures.RECT_FERN)
+	# 中心短叶
+	for i in 2:
+		_add_anchored_card(b, Vector3(0.0, -0.02, 0.0), 1.2 + PI * float(i), 0.42, 0.62, 0.25, base_col, mid_col, ProceduralTextures.RECT_FERN)
 	var mesh := b.commit()
 	_mesh_cache["fern"] = mesh
 	return mesh
 
 
-## 林下 / 草甸灌木：低矮团簇 + 少量暖色秋叶点缀。
+## 林下 / 草甸灌木：低矮团簇核心 + 叶卡 + 少量暖色秋叶。
 static func build_shrub_mesh() -> ArrayMesh:
 	if _mesh_cache.has("shrub"):
 		return _mesh_cache["shrub"] as ArrayMesh
@@ -342,21 +447,25 @@ static func build_shrub_mesh() -> ArrayMesh:
 	var green_deep := Color(0.09, 0.23, 0.15)
 	var green_mid := Color(0.16, 0.33, 0.20)
 	var green_light := Color(0.27, 0.43, 0.24)
-	var autumn := Color(0.54, 0.28, 0.14)
-	var autumn_light := Color(0.72, 0.43, 0.17)
-	b.add_prism(Vector3.ZERO, 0.10, 0.06, 0.42, 4, stem, 0.0, false)
-	_add_blob(b, Vector3(-0.42, 0.55, 0.10), 0.62, 0.42, 0.34, 6, green_deep, 0.0)
-	_add_blob(b, Vector3(0.44, 0.58, -0.10), 0.60, 0.42, 0.33, 6, green_mid, 0.5)
-	_add_blob(b, Vector3(0.05, 0.82, 0.22), 0.62, 0.46, 0.35, 6, green_mid, 0.9)
-	_add_blob(b, Vector3(-0.18, 1.02, -0.15), 0.44, 0.34, 0.26, 5, green_light, 0.3)
-	_add_blob(b, Vector3(0.62, 0.95, 0.25), 0.32, 0.26, 0.20, 5, autumn, 0.7)
-	_add_blob(b, Vector3(-0.62, 0.82, -0.25), 0.26, 0.22, 0.17, 5, autumn_light, 0.2)
+	var autumn := Color(0.58, 0.30, 0.15)
+	var autumn_light := Color(0.76, 0.46, 0.18)
+	b.add_prism(Vector3.ZERO, 0.10, 0.06, 0.42, 5, _s(stem), 0.0, false)
+	_add_blob(b, Vector3(-0.42, 0.55, 0.10), 0.58, 0.40, 0.32, 6, green_deep, 0.0)
+	_add_blob(b, Vector3(0.44, 0.58, -0.10), 0.56, 0.40, 0.31, 6, green_mid, 0.5)
+	_add_blob(b, Vector3(0.05, 0.82, 0.22), 0.58, 0.44, 0.33, 6, green_mid, 0.9)
+	_add_blob(b, Vector3(-0.18, 1.02, -0.15), 0.42, 0.32, 0.24, 5, green_light, 0.3)
+	_add_blob(b, Vector3(0.62, 0.95, 0.25), 0.30, 0.24, 0.18, 5, autumn, 0.7)
+	_add_blob(b, Vector3(-0.62, 0.82, -0.25), 0.25, 0.20, 0.15, 5, autumn_light, 0.2)
+	# 叶卡包裹
+	_add_cross_cards(b, Vector3(-0.20, 1.05, 0.05), 1.25, 1.1, 0.3, 0.15, _shade(green_deep, 0.85), _shade(green_light, 1.05), ProceduralTextures.RECT_BROAD, 2)
+	_add_cross_cards(b, Vector3(0.45, 0.95, -0.15), 1.10, 0.95, 1.4, 0.10, _shade(green_mid, 0.85), _shade(green_light, 1.02), ProceduralTextures.RECT_BROAD_B, 2)
+	_add_card(b, Vector3(0.62, 1.12, 0.25), 0.72, 0.66, 0.8, 0.15, 0.2, _shade(autumn, 0.85), _shade(autumn_light, 1.05), ProceduralTextures.RECT_BROAD_B)
 	var mesh := b.commit()
 	_mesh_cache["shrub"] = mesh
 	return mesh
 
 
-## 水边芦苇 / 水草：细茎 + 蒲棒 + 叶片。
+## 水边芦苇 / 水草：细茎 + 蒲棒 + 叶片卡片。
 static func build_reed_mesh() -> ArrayMesh:
 	if _mesh_cache.has("reed"):
 		return _mesh_cache["reed"] as ArrayMesh
@@ -373,24 +482,18 @@ static func build_reed_mesh() -> ArrayMesh:
 		var lean := Vector3(float(i - 1) * 0.07, 0.0, float((i * 3) % 3 - 1) * 0.06)
 		var base := Vector3(o.x, 0.0, o.y)
 		var tip := base + lean * h + Vector3(0.0, h, 0.0)
-		b.add_prism(base, 0.035, 0.018, h, 3, stalk_dark if i % 2 == 0 else stalk, float(i) * 0.5, false)
+		b.add_prism(base, 0.035, 0.018, h, 4, _s(stalk_dark if i % 2 == 0 else stalk), float(i) * 0.5, false)
 		if i < 3:
-			b.add_prism(tip + Vector3(-0.05, -0.26, 0.0), 0.065, 0.045, 0.34, 4, head, 0.4, true)
-		# 细长叶片
-		for k in 2:
-			var a := float(i) * 1.3 + float(k) * 2.1
-			var d := Vector3(cos(a), 0.0, sin(a))
-			var side := Vector3(-d.z, 0.0, d.x)
-			var r := base + Vector3(0.0, h * (0.35 + 0.25 * float(k)), 0.0)
-			var lp := r + d * 0.55 + Vector3(0.0, 0.34, 0.0)
-			var lc: Color = leaf if k == 0 else leaf_light
-			b.add_triangle_colors(r - side * 0.05, r + side * 0.05, lp, leaf, lc, lc, Vector3(0.0, 1.0, 0.0) + d * 0.3)
+			b.add_prism(tip + Vector3(-0.05, -0.26, 0.0), 0.065, 0.045, 0.34, 4, _s(head), 0.4, true)
+	_add_anchored_card(b, Vector3(0.0, 0.0, 0.0), 0.4, 0.85, 1.15, 0.16, stalk_dark, leaf, ProceduralTextures.RECT_REED, 0.95)
+	_add_anchored_card(b, Vector3(0.0, 0.0, 0.0), 0.9, 0.85, 0.95, 0.30, stalk, leaf_light, ProceduralTextures.RECT_REED, 0.95)
+	_add_anchored_card(b, Vector3(0.0, 0.0, 0.0), 1.6, 0.80, 0.9, 0.22, stalk_dark, leaf, ProceduralTextures.RECT_REED, 0.95)
 	var mesh := b.commit()
 	_mesh_cache["reed"] = mesh
 	return mesh
 
 
-## 卵石 / 小石块：两三个压扁的低模团块。
+## 卵石 / 小石块：两三个压扁的低模团块（实体）。
 static func build_pebble_mesh() -> ArrayMesh:
 	if _mesh_cache.has("pebble"):
 		return _mesh_cache["pebble"] as ArrayMesh
@@ -406,71 +509,47 @@ static func build_pebble_mesh() -> ArrayMesh:
 	return mesh
 
 
-## 低模云团：横向压扁的双团块（用于远山云海 / 天际线）。
+## 柔边云团：3 张竖直交叉卡 + 1 张水平卡，使用程序化径向云团贴图。
 static func build_cloud_puff_mesh() -> ArrayMesh:
 	if _mesh_cache.has("cloud_puff"):
 		return _mesh_cache["cloud_puff"] as ArrayMesh
 	var b := LowPolyBuilder.new()
-	# 顶部亮、底部偏蓝灰
-	var c1 := Color(0.80, 0.86, 0.88, 0.68)
-	var top_c := Color(0.90, 0.93, 0.93, 0.76)
-	_add_blob(b, Vector3(0.0, 0.0, 0.0), 1.0, 0.64, 0.44, 7, c1, 0.0)
-	_add_blob(b, Vector3(0.95, 0.08, 0.15), 0.74, 0.48, 0.34, 6, top_c, 0.4)
-	_add_blob(b, Vector3(-0.92, 0.04, -0.12), 0.68, 0.44, 0.30, 6, c1, 0.8)
+	var c_low := Color(0.78, 0.86, 0.92, 0.80)
+	var c_top := Color(0.96, 0.97, 0.96, 0.94)
+	var rect := Rect2(0.0, 0.0, 1.0, 1.0)
+	for i in 3:
+		var a := PI * float(i) / 3.0
+		_add_card(b, Vector3(0.0, 0.0, 0.0), 2.8, 1.55, a, 0.0, 0.0, c_low, c_top, rect, 0.96)
+	# 水平卡（俯视也有厚度）
+	_add_card(b, Vector3(0.0, 0.05, 0.0), 2.6, 2.2, 0.5, 1.35, 0.0, c_low, c_top, rect, 0.72)
 	var mesh := b.commit()
 	_mesh_cache["cloud_puff"] = mesh
 	return mesh
 
 
-## 低模草丛：交错斜出的尖草叶（每簇 5–8 片，带根深梢浅的顶点色渐变）。
+## 草丛：3 张交叉草叶卡片（程序化草叶贴图），更细、更矮、成片铺。
 static func build_grass_tuft_mesh(kind: int) -> ArrayMesh:
 	var key := "grass_tuft_%d" % kind
 	if _mesh_cache.has(key):
 		return _mesh_cache[key] as ArrayMesh
 	var b := LowPolyBuilder.new()
-	var base_col := Color(0.17, 0.30, 0.18)
-	var tip_col := Color(0.50, 0.60, 0.33)
+	var base_col := Color(0.27, 0.40, 0.22)
+	var tip_col := Color(0.64, 0.73, 0.38)
+	var rect := ProceduralTextures.RECT_GRASS
 	if kind == 1:
-		base_col = Color(0.09, 0.22, 0.15)
-		tip_col = Color(0.28, 0.44, 0.26)
+		base_col = Color(0.14, 0.28, 0.17)
+		tip_col = Color(0.38, 0.54, 0.30)
 	elif kind == 2:
-		base_col = Color(0.18, 0.30, 0.17)
-		tip_col = Color(0.58, 0.60, 0.34)
-	var mid_col := base_col.lerp(tip_col, 0.55)
-	var rng := RandomNumberGenerator.new()
-	rng.seed = terrain_seed_salt(9101 + kind * 31)
-	var blade_count := 6 if kind == 0 else (5 if kind == 1 else 8)
-	for i in blade_count:
-		var angle := TAU * float(i) / float(blade_count) + rng.randf_range(-0.42, 0.42)
-		var dir := Vector3(cos(angle), 0.0, sin(angle))
-		var side := Vector3(-dir.z, 0.0, dir.x)
-		var base_r := rng.randf_range(0.02, 0.12)
-		var h := rng.randf_range(0.34, 0.68) * (1.0 - 0.14 * float(kind == 1)) * (1.12 if kind == 2 else 1.0)
-		var lean := rng.randf_range(0.10, 0.32)
-		var half_w := rng.randf_range(0.036, 0.066)
-		var base := dir * base_r
-		var mid := base + dir * lean * 0.45 + Vector3(0.0, h * 0.55, 0.0)
-		var tip := base + dir * lean + Vector3(0.0, h, 0.0)
-		var p0 := base - side * half_w
-		var p1 := base + side * half_w
-		var p2 := mid + side * half_w * 0.62
-		var p3 := mid - side * half_w * 0.62
-		var outward := dir + Vector3(0.0, 0.8, 0.0)
-		b.add_triangle_colors(p0, p1, p2, base_col, base_col, mid_col, outward)
-		b.add_triangle_colors(p0, p2, p3, base_col, mid_col, mid_col, outward)
-		b.add_triangle_colors(p3, p2, tip, mid_col, mid_col, tip_col, outward)
-	# 中心两片更直立的短叶
-	for i in 2:
-		var angle := 0.7 + PI * float(i)
-		var dir := Vector3(cos(angle), 0.0, sin(angle))
-		var side := Vector3(-dir.z, 0.0, dir.x)
-		var h := 0.44 if kind != 1 else 0.34
-		if kind == 2:
-			h = 0.52
-		var half_w := 0.045
-		var base := Vector3(0.0, 0.0, 0.0)
-		var tip := Vector3(0.0, h, 0.0) + dir * 0.04
-		b.add_triangle_colors(base - side * half_w, base + side * half_w, tip, base_col, base_col, mid_col, dir + Vector3(0.0, 0.6, 0.0))
+		base_col = Color(0.31, 0.44, 0.21)
+		tip_col = Color(0.76, 0.76, 0.42)
+		rect = ProceduralTextures.RECT_GRASS_B
+	var height := 0.40 if kind == 0 else (0.36 if kind == 1 else 0.43)
+	var width := 0.80 if kind == 0 else (0.74 if kind == 1 else 0.86)
+	var angles := [0.0, PI / 3.0, PI * 2.0 / 3.0]
+	for i in 3:
+		var a: float = angles[i]
+		_add_card(b, Vector3(0.0, height * 0.5, 0.0), width, height, a + 0.15 * float(i), 0.0, 0.0,
+			_shade(base_col, 0.82), tip_col, rect, 1.0)
 	var mesh := b.commit()
 	_mesh_cache[key] = mesh
 	return mesh
@@ -481,7 +560,7 @@ static func terrain_seed_salt(v: int) -> int:
 	return 20261223 + v
 
 
-## 低模小花：细茎 + 四片菱形小花 + 花心，四种配色由调用方指定。
+## 低模小花：细茎 + 四片菱形小花 + 花心，四种配色由调用方指定（实体，alpha=0）。
 static func build_flower_mesh(petal_color: Color, kind: int = 0) -> ArrayMesh:
 	var key := "flower_%d" % kind
 	if _mesh_cache.has(key):
@@ -490,7 +569,7 @@ static func build_flower_mesh(petal_color: Color, kind: int = 0) -> ArrayMesh:
 	var stem := Color(0.14, 0.31, 0.17)
 	var stem_light := Color(0.26, 0.46, 0.24)
 	var center := Vector3(0.0, 0.34, 0.0)
-	b.add_prism(Vector3.ZERO, 0.022, 0.016, 0.34, 4, stem, 0.0, false)
+	b.add_prism(Vector3.ZERO, 0.022, 0.016, 0.34, 5, _s(stem), 0.0, false)
 	for i in 4:
 		var a := TAU * float(i) / 4.0 + float(kind) * 0.45
 		var d := Vector3(cos(a), 0.0, sin(a))
@@ -499,18 +578,17 @@ static func build_flower_mesh(petal_color: Color, kind: int = 0) -> ArrayMesh:
 		var tip := center + d * 0.125 + Vector3(0.0, 0.035, 0.0)
 		b.add_triangle_colors(
 			base + side, base - side, tip,
-			_shade(petal_color, 0.88), _shade(petal_color, 0.88), _shade(petal_color, 1.08),
+			_s(_shade(petal_color, 0.88)), _s(_shade(petal_color, 0.88)), _s(_shade(petal_color, 1.08)),
 			Vector3(0.0, 1.0, 0.0)
 		)
-	b.add_box(center + Vector3(0.0, 0.035, 0.0), Vector3(0.052, 0.045, 0.052), Color(0.88, 0.74, 0.28), 0.6)
-	var side_leaf := Vector3(0.0, 0.0, 0.0)
+	b.add_box(center + Vector3(0.0, 0.035, 0.0), Vector3(0.052, 0.045, 0.052), _s(Color(0.88, 0.74, 0.28)), 0.6)
 	b.add_triangle_colors(
-		Vector3(0.0, 0.06, 0.0), Vector3(0.10, 0.13, 0.04) + side_leaf, Vector3(0.03, 0.21, 0.0),
-		stem, stem_light, stem_light, Vector3(0.4, 1.0, 0.2)
+		Vector3(0.0, 0.06, 0.0), Vector3(0.10, 0.13, 0.04), Vector3(0.03, 0.21, 0.0),
+		_s(stem), _s(stem_light), _s(stem_light), Vector3(0.4, 1.0, 0.2)
 	)
 	b.add_triangle_colors(
 		Vector3(0.0, 0.05, 0.0), Vector3(-0.09, 0.12, -0.05), Vector3(-0.02, 0.19, 0.0),
-		stem, stem_light, stem_light, Vector3(-0.4, 1.0, -0.2)
+		_s(stem), _s(stem_light), _s(stem_light), Vector3(-0.4, 1.0, -0.2)
 	)
 	var mesh := b.commit()
 	_mesh_cache[key] = mesh

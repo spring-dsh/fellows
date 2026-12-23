@@ -1,16 +1,17 @@
-[gd_scene load_steps=15 format=3]
+[gd_scene load_steps=16 format=3]
 
 [ext_resource type="PackedScene" path="res://scenes/player.tscn" id="1_player"]
 [ext_resource type="Script" path="res://scripts/terrain/qingqiu_terrain.gd" id="2_terrain"]
 [ext_resource type="Script" path="res://scripts/gathering/gathering_system.gd" id="3_gathering"]
 [ext_resource type="Script" path="res://scripts/inventory/inventory_ui.gd" id="4_inventory_ui"]
 [ext_resource type="Shader" path="res://scripts/visuals/sky.gdshader" id="5_sky"]
+[ext_resource type="Script" path="res://scripts/visuals/postfx.gd" id="6_postfx"]
 
 [sub_resource type="ShaderMaterial" id="ShaderMaterial_sky"]
 shader = ExtResource("5_sky")
 shader_parameter/top_color = Color(0.08, 0.28, 0.48, 1)
 shader_parameter/mid_color = Color(0.30, 0.52, 0.66, 1)
-shader_parameter/horizon_color = Color(0.76, 0.83, 0.83, 1)
+shader_parameter/horizon_color = Color(0.70, 0.82, 0.84, 1)
 shader_parameter/warm_color = Color(1, 0.78, 0.56, 1)
 shader_parameter/cloud_color = Color(0.97, 0.95, 0.9, 1)
 shader_parameter/cloud_shadow = Color(0.72, 0.78, 0.82, 1)
@@ -27,7 +28,7 @@ ambient_light_source = 2
 ambient_light_color = Color(0.60, 0.70, 0.82, 1)
 ambient_light_energy = 0.86
 fog_enabled = true
-fog_light_color = Color(0.72, 0.82, 0.86, 1)
+fog_light_color = Color(0.66, 0.79, 0.84, 1)
 fog_density = 0.00055
 fog_sky_affect = 0.0
 fog_sun_scatter = 0.16
@@ -91,6 +92,10 @@ surface_material_override/0 = SubResource("StandardMaterial3D_crate")
 
 [node name="CollisionShape3D" type="CollisionShape3D" parent="Crate"]
 shape = SubResource("BoxShape3D_crate")
+
+[node name="PostFX" type="CanvasLayer" parent="."]
+layer = -1
+script = ExtResource("6_postfx")
 
 [node name="Hud" type="CanvasLayer" parent="."]
 

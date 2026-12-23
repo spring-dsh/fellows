@@ -3,7 +3,7 @@ shader_type sky;
 // 清晨青蓝渐变天空 + 少量柔和卷云 + 暖色日晕（无贴图，纯程序化）。
 uniform vec3 top_color : source_color = vec3(0.16, 0.38, 0.56);
 uniform vec3 mid_color : source_color = vec3(0.42, 0.63, 0.74);
-uniform vec3 horizon_color : source_color = vec3(0.82, 0.86, 0.83);
+uniform vec3 horizon_color : source_color = vec3(0.72, 0.83, 0.85);
 uniform vec3 warm_color : source_color = vec3(1.0, 0.78, 0.56);
 uniform vec3 cloud_color : source_color = vec3(0.97, 0.95, 0.90);
 uniform vec3 cloud_shadow : source_color = vec3(0.72, 0.78, 0.82);
@@ -67,7 +67,7 @@ void sky() {
 
 	// 地平线以下轻微地面雾色
 	if (dir.y < 0.0) {
-		col = mix(horizon_color * 0.86, horizon_color * 0.55, clamp(-dir.y * 2.5, 0.0, 1.0));
+		col = mix(horizon_color * 0.88, horizon_color * 0.66, clamp(-dir.y * 2.5, 0.0, 1.0));
 	}
 	COLOR = col;
 }
