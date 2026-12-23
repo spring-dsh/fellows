@@ -8,6 +8,7 @@ extends CharacterBody3D
 @export var max_pitch_degrees: float = 25.0
 
 @onready var camera_pivot: Node3D = $CameraPivot
+@onready var _visual: Node3D = get_node_or_null("Visual")
 
 var _pitch: float = 0.0
 
@@ -15,6 +16,18 @@ var _pitch: float = 0.0
 func _ready() -> void:
 	_pitch = camera_pivot.rotation.x
 	capture_mouse()
+
+
+## 仅驱动行者形象的程序化动画（待机 / 行走摆臂迈腿 / 采集伸手），不参与移动与相机逻辑。
+func _process(delta: float) -> void:
+	if _visual == null or not _visual.has_method("animate"):
+		return
+	var speed := Vector2(velocity.x, velocity.z).length()
+	var gathering := false
+	var gathering_node := get_node_or_null("../Gathering")
+	if gathering_node != null and gathering_node.has_method("is_action_active"):
+		gathering = bool(gathering_node.is_action_active())
+	_visual.animate(delta, speed, gathering)
 
 
 func _unhandled_input(event: InputEvent) -> void:

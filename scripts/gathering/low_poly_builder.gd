@@ -35,6 +35,37 @@ func add_quad(a: Vector3, b: Vector3, c: Vector3, d: Vector3, color: Color, outw
 	add_triangle(a, c, d, color, outward)
 
 
+## 带逐顶点颜色的三角面（用于草叶 / 花瓣等颜色渐变）。
+func add_triangle_colors(a: Vector3, b: Vector3, c: Vector3, color_a: Color, color_b: Color, color_c: Color, outward: Vector3 = Vector3.ZERO) -> void:
+	var n := (b - a).cross(c - a)
+	if n.length_squared() < 0.000001:
+		return
+	n = n.normalized()
+	if outward != Vector3.ZERO and n.dot(outward) < 0.0:
+		var tmp := b
+		b = c
+		c = tmp
+		var tc := color_b
+		color_b = color_c
+		color_c = tc
+		n = -n
+	vertices.append(a)
+	vertices.append(b)
+	vertices.append(c)
+	normals.append(n)
+	normals.append(n)
+	normals.append(n)
+	colors.append(color_a)
+	colors.append(color_b)
+	colors.append(color_c)
+
+
+## 带逐顶点颜色的四边面（拆成两个三角面）。
+func add_quad_colors(a: Vector3, b: Vector3, c: Vector3, d: Vector3, color_a: Color, color_b: Color, color_c: Color, color_d: Color, outward: Vector3 = Vector3.ZERO) -> void:
+	add_triangle_colors(a, b, c, color_a, color_b, color_c, outward)
+	add_triangle_colors(a, c, d, color_a, color_c, color_d, outward)
+
+
 func add_box(center: Vector3, size: Vector3, color: Color, yaw: float = 0.0) -> void:
 	var basis := Basis(Vector3.UP, yaw)
 	var hx := size.x * 0.5
