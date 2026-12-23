@@ -14,6 +14,7 @@ var _water_material: StandardMaterial3D
 var _waterfall_material: StandardMaterial3D
 var _foam_material: StandardMaterial3D
 var _visual_tree_points: Array[Vector2] = []
+var _wildflower_count: int = 0
 
 
 ## 低模平面着色网格构建器：逐面法线与顶点色。
@@ -135,6 +136,7 @@ func build() -> void:
 	_build_summit_altar()
 	_build_beach_rocks()
 	_build_forest()
+	_build_grass()
 	_build_bounds()
 	_snap_reference_props()
 	_place_player()
@@ -195,15 +197,26 @@ func _build_waterfall() -> void:
 	var z := QingqiuTerrainGenerator.POND_CENTER.y
 	var top_h := generator.ground_height(QingqiuTerrainGenerator.WATERFALL_TOP.x, z)
 	var rock_builder := FlatMeshBuilder.new()
-	var rock_main := Color(0.44, 0.55, 0.62)
-	var rock_dark := Color(0.32, 0.43, 0.50)
-	var rock_light := Color(0.58, 0.68, 0.74)
-	# 瀑布崖体：低模岩块堆叠，压住水潭西缘
-	rock_builder.add_box(Vector3(pond_x - 37.0, 5.2, z), Vector3(7.0, 11.0, 15.0), rock_main, 0.12)
-	rock_builder.add_box(Vector3(pond_x - 41.0, 7.0, z - 4.5), Vector3(8.0, 13.0, 7.0), rock_dark, -0.18)
-	rock_builder.add_box(Vector3(pond_x - 39.5, 6.0, z + 5.5), Vector3(7.5, 11.0, 6.5), rock_main, 0.22)
-	rock_builder.add_box(Vector3(pond_x - 33.6, 2.2, z - 4.0), Vector3(4.2, 3.2, 4.0), rock_light, -0.3)
-	rock_builder.add_box(Vector3(pond_x - 33.4, 1.8, z + 4.6), Vector3(3.8, 2.8, 4.2), rock_dark, 0.35)
+	var rock_main := Color(0.30, 0.47, 0.52)
+	var rock_dark := Color(0.20, 0.34, 0.41)
+	var rock_light := Color(0.46, 0.61, 0.63)
+	var rock_ochre := Color(0.64, 0.45, 0.27)
+	var moss_dark := Color(0.12, 0.34, 0.22)
+	var moss_mid := Color(0.22, 0.46, 0.26)
+	# 瀑布崖体：低模岩塔 + 肩部岩块 + 赭石基岩，压住水潭西缘
+	rock_builder.add_prism(Vector3(pond_x - 38.2, -0.6, z), 6.6, 4.8, 11.7, 7, rock_main, 0.15, true)
+	rock_builder.add_prism(Vector3(pond_x - 41.5, -0.6, z - 4.5), 5.2, 3.8, 13.7, 6, rock_dark, -0.35, true)
+	rock_builder.add_prism(Vector3(pond_x - 35.8, -0.6, z + 4.7), 4.4, 3.0, 7.7, 6, rock_light, 0.55, true)
+	rock_builder.add_prism(Vector3(pond_x - 36.0, -0.6, z - 4.8), 4.0, 2.8, 6.7, 6, rock_main, 0.95, true)
+	# 基岩大石（赭石 / 浅岩色），压住水线
+	rock_builder.add_prism(Vector3(pond_x - 33.6, 0.1, z - 4.2), 2.6, 1.5, 3.4, 5, rock_ochre, -0.3, true)
+	rock_builder.add_prism(Vector3(pond_x - 33.4, 0.0, z + 4.7), 2.4, 1.6, 2.9, 5, rock_light, 0.35, true)
+	rock_builder.add_prism(Vector3(pond_x - 34.8, 0.0, z + 1.8), 1.7, 1.0, 1.8, 5, rock_dark, 0.8, true)
+	# 肩部苔藓 / 小灌木，衔接青绿山林
+	rock_builder.add_prism(Vector3(pond_x - 35.8, 7.05, z + 4.7), 2.7, 1.9, 0.5, 6, moss_mid, 0.2, true)
+	rock_builder.add_prism(Vector3(pond_x - 36.0, 6.05, z - 4.8), 2.4, 1.7, 0.45, 6, moss_dark, 0.6, true)
+	rock_builder.add_cone(Vector3(pond_x - 37.6, 7.35, z + 5.4), 1.05, 2.0, 6, moss_dark, 0.3)
+	rock_builder.add_cone(Vector3(pond_x - 38.4, 6.45, z - 5.2), 0.9, 1.7, 6, moss_mid, 0.7)
 	var rocks := MeshInstance3D.new()
 	rocks.name = "WaterfallCliff"
 	rocks.mesh = rock_builder.commit()
@@ -314,14 +327,16 @@ func _build_beach_rocks() -> void:
 
 
 func _build_forest() -> void:
-	var tree_mesh := _build_tree_mesh()
 	var rng := RandomNumberGenerator.new()
 	rng.seed = terrain_seed + 101
 	_visual_tree_points.clear()
-	var transforms: Array[Transform3D] = []
+	# 两种树形：三层锥形针叶树 + 多团簇阔叶树；RNG 调用顺序与 v0.1.5 完全一致，
+	# 保证 190 棵视觉树位置与可砍桂树避让结果不变。
+	var conifers: Array[Transform3D] = []
+	var clusters: Array[Transform3D] = []
 	var target := 190
 	var attempts := 0
-	while transforms.size() < target and attempts < 2200:
+	while conifers.size() + clusters.size() < target and attempts < 2200:
 		attempts += 1
 		var angle := rng.randf() * TAU
 		var dist := sqrt(rng.randf()) * (QingqiuTerrainGenerator.FOREST_RADIUS - 6.0)
@@ -343,34 +358,194 @@ func _build_forest() -> void:
 			continue
 		var s := rng.randf_range(0.9, 1.65)
 		var basis := Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(s, s * rng.randf_range(0.9, 1.15), s))
-		transforms.append(Transform3D(basis, Vector3(p.x, h - 0.15, p.y)))
+		var tree_transform := Transform3D(basis, Vector3(p.x, h - 0.15, p.y))
 		_visual_tree_points.append(p)
+		var idx := conifers.size() + clusters.size()
+		if idx % 5 < 3:
+			conifers.append(tree_transform)
+		else:
+			clusters.append(tree_transform)
 
+	var foliage_material: Material = FoliageVisuals.get_foliage_material()
+	_add_multimesh("ForestTrees", conifers, FoliageVisuals.build_forest_tree_mesh(0), foliage_material, true)
+	_add_multimesh("ForestTreesClusters", clusters, FoliageVisuals.build_forest_tree_mesh(1), foliage_material, true)
+
+
+## 草甸 / 林下草丛与零星小花：MultiMesh 批量铺设（共 ~5200 簇草 + ~240 株小花）。
+func _build_grass() -> void:
+	_build_meadow_grass()
+	_build_forest_grass()
+	_build_wildflowers()
+
+
+func _build_meadow_grass() -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = terrain_seed + 303
+	var transforms: Array[Transform3D] = []
+	var target := 4400
+	var attempts := 0
+	while transforms.size() < target and attempts < 50000:
+		attempts += 1
+		var angle := rng.randf() * TAU
+		var dist := sqrt(rng.randf()) * (QingqiuTerrainGenerator.MEADOW_RADIUS - 4.0)
+		var p := QingqiuTerrainGenerator.MEADOW_CENTER + Vector2(cos(angle), sin(angle)) * dist
+		if not _is_grass_point_ok(p, 0):
+			continue
+		var h := generator.ground_height(p.x, p.y)
+		var s := rng.randf_range(0.90, 1.60)
+		var basis := Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(s, s * rng.randf_range(0.9, 1.22), s))
+		transforms.append(Transform3D(basis, Vector3(p.x, h - 0.03, p.y)))
+	_add_multimesh("MeadowGrass", transforms, FoliageVisuals.build_grass_tuft_mesh(0), FoliageVisuals.get_grass_material(0.07), false)
+
+
+func _build_forest_grass() -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = terrain_seed + 404
+	var transforms: Array[Transform3D] = []
+	var target := 1600
+	var attempts := 0
+	while transforms.size() < target and attempts < 25000:
+		attempts += 1
+		var angle := rng.randf() * TAU
+		var dist := sqrt(rng.randf()) * (QingqiuTerrainGenerator.FOREST_RADIUS - 6.0)
+		var p := QingqiuTerrainGenerator.FOREST_CENTER + Vector2(cos(angle), sin(angle)) * dist
+		if not _is_grass_point_ok(p, 1):
+			continue
+		var near_trunk := false
+		for tree_point in _visual_tree_points:
+			if p.distance_to(tree_point) < 0.95:
+				near_trunk = true
+				break
+		if near_trunk:
+			continue
+		var h := generator.ground_height(p.x, p.y)
+		var s := rng.randf_range(0.82, 1.48)
+		var basis := Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(s, s * rng.randf_range(0.9, 1.2), s))
+		transforms.append(Transform3D(basis, Vector3(p.x, h - 0.03, p.y)))
+	_add_multimesh("ForestGrass", transforms, FoliageVisuals.build_grass_tuft_mesh(1), FoliageVisuals.get_grass_material(0.055), false)
+
+
+func _is_grass_point_ok(p: Vector2, kind: int) -> bool:
+	if absf(p.x) > QingqiuTerrainGenerator.HALF_SIZE - 8.0 or absf(p.y) > QingqiuTerrainGenerator.HALF_SIZE - 8.0:
+		return false
+	if generator.region_weight(p, "pond") > 0.12:
+		return false
+	if generator.region_weight(p, "mountain") > 0.32:
+		return false
+	if generator.region_weight(p, "beach") > 0.34:
+		return false
+	if kind == 0:
+		if generator.region_weight(p, "meadow") < 0.30:
+			return false
+	else:
+		if generator.region_weight(p, "forest") < 0.32:
+			return false
+	var h := generator.ground_height(p.x, p.y)
+	if h <= QingqiuTerrainGenerator.WATER_LEVEL + 0.9 or h > 34.0:
+		return false
+	var dhx := generator.ground_height(p.x + 2.0, p.y) - generator.ground_height(p.x - 2.0, p.y)
+	var dhz := generator.ground_height(p.x, p.y + 2.0) - generator.ground_height(p.x, p.y - 2.0)
+	return Vector2(dhx, dhz).length() / 4.0 <= 0.90
+
+
+const WILDFLOWER_COLORS: Array[Color] = [
+	Color(0.94, 0.94, 0.86),  # 月白
+	Color(0.96, 0.84, 0.32),  # 鹅黄
+	Color(0.40, 0.55, 0.85),  # 靛蓝
+	Color(0.84, 0.28, 0.20),  # 朱砂
+]
+const WILDFLOWER_NAMES: Array[String] = [
+	"WildflowersWhite", "WildflowersYellow", "WildflowersBlue", "WildflowersCinnabar",
+]
+
+
+func _build_wildflowers() -> void:
+	for ci in WILDFLOWER_COLORS.size():
+		var rng := RandomNumberGenerator.new()
+		rng.seed = terrain_seed + 505 + ci * 37
+		var transforms: Array[Transform3D] = []
+		var target := 110
+		var attempts := 0
+		while transforms.size() < target and attempts < 7000:
+			attempts += 1
+			var angle := rng.randf() * TAU
+			var dist := sqrt(rng.randf()) * (QingqiuTerrainGenerator.MEADOW_RADIUS - 12.0)
+			var p := QingqiuTerrainGenerator.MEADOW_CENTER + Vector2(cos(angle), sin(angle)) * dist
+			if not _is_flower_point_ok(p):
+				continue
+			var h := generator.ground_height(p.x, p.y)
+			var s := rng.randf_range(0.85, 1.35)
+			var basis := Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(s, s, s))
+			transforms.append(Transform3D(basis, Vector3(p.x, h, p.y)))
+		_add_multimesh(
+			WILDFLOWER_NAMES[ci],
+			transforms,
+			FoliageVisuals.build_flower_mesh(WILDFLOWER_COLORS[ci], ci),
+			FoliageVisuals.get_grass_material(0.022),
+			false
+		)
+		_wildflower_count += transforms.size()
+
+
+func _is_flower_point_ok(p: Vector2) -> bool:
+	if absf(p.x) > QingqiuTerrainGenerator.HALF_SIZE - 8.0 or absf(p.y) > QingqiuTerrainGenerator.HALF_SIZE - 8.0:
+		return false
+	if generator.region_weight(p, "meadow") < 0.40:
+		return false
+	if generator.region_weight(p, "forest") > 0.35:
+		return false
+	if generator.region_weight(p, "mountain") > 0.25:
+		return false
+	if generator.region_weight(p, "beach") > 0.28:
+		return false
+	if generator.region_weight(p, "pond") > 0.08:
+		return false
+	var h := generator.ground_height(p.x, p.y)
+	if h < QingqiuTerrainGenerator.WATER_LEVEL + 1.5 or h > 18.0:
+		return false
+	var dhx := generator.ground_height(p.x + 2.0, p.y) - generator.ground_height(p.x - 2.0, p.y)
+	var dhz := generator.ground_height(p.x, p.y + 2.0) - generator.ground_height(p.x, p.y - 2.0)
+	return Vector2(dhx, dhz).length() / 4.0 <= 0.75
+
+
+func _add_multimesh(node_name: String, transforms: Array[Transform3D], mesh: ArrayMesh, material: Material, cast_shadow: bool) -> void:
+	if transforms.is_empty():
+		return
 	var multimesh := MultiMesh.new()
 	multimesh.transform_format = MultiMesh.TRANSFORM_3D
-	multimesh.mesh = tree_mesh
+	multimesh.mesh = mesh
 	multimesh.instance_count = transforms.size()
 	for i in transforms.size():
 		multimesh.set_instance_transform(i, transforms[i])
-	var trees := MultiMeshInstance3D.new()
-	trees.name = "ForestTrees"
-	trees.multimesh = multimesh
-	trees.material_override = _get_prop_material()
-	trees.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
-	add_child(trees)
+	var instance := MultiMeshInstance3D.new()
+	instance.name = node_name
+	instance.multimesh = multimesh
+	instance.material_override = material
+	instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if cast_shadow else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(instance)
 
 
-func _build_tree_mesh() -> ArrayMesh:
-	var builder := FlatMeshBuilder.new()
-	var trunk := Color(0.33, 0.24, 0.16)
-	var green_dark := Color(0.23, 0.50, 0.31)
-	var green_mid := Color(0.31, 0.62, 0.37)
-	var green_light := Color(0.42, 0.70, 0.42)
-	builder.add_prism(Vector3.ZERO, 0.38, 0.26, 2.6, 6, trunk, 0.0, false)
-	builder.add_cone(Vector3(0.0, 1.7, 0.0), 2.6, 3.4, 6, green_dark, 0.0)
-	builder.add_cone(Vector3(0.0, 3.4, 0.0), 2.0, 3.3, 6, green_mid, 0.45)
-	builder.add_cone(Vector3(0.0, 5.1, 0.0), 1.4, 3.0, 6, green_light, 0.9)
-	return builder.commit()
+## 统计接口（供校验与 docs/art.md 性能数据使用）。
+func get_forest_tree_count() -> int:
+	var total := 0
+	for node_name in ["ForestTrees", "ForestTreesClusters"]:
+		var node := get_node_or_null(node_name) as MultiMeshInstance3D
+		if node != null and node.multimesh != null:
+			total += node.multimesh.instance_count
+	return total
+
+
+func get_grass_clump_count() -> int:
+	var total := 0
+	for node_name in ["MeadowGrass", "ForestGrass"]:
+		var node := get_node_or_null(node_name) as MultiMeshInstance3D
+		if node != null and node.multimesh != null:
+			total += node.multimesh.instance_count
+	return total
+
+
+func get_wildflower_count() -> int:
+	return _wildflower_count
 
 
 ## 供采集系统避让原有 190 棵视觉树（仅返回平面坐标 (X, Z)）。
@@ -446,7 +621,7 @@ func _get_prop_material() -> StandardMaterial3D:
 func _get_water_material() -> StandardMaterial3D:
 	if _water_material == null:
 		_water_material = StandardMaterial3D.new()
-		_water_material.albedo_color = Color(0.10, 0.44, 0.54, 0.58)
+		_water_material.albedo_color = Color(0.10, 0.47, 0.53, 0.60)
 		_water_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 		_water_material.roughness = 0.18
 		_water_material.metallic = 0.0

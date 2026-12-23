@@ -28,10 +28,11 @@ static func get_mesh(type_id: String) -> ArrayMesh:
 
 
 static func _build_mesh(type_id: String) -> ArrayMesh:
+	if type_id == "gui_tree":
+		# 桂树与视觉树同一套团簇树形，树冠偏金黄 / 桂黄 + 橙红桂果，位置与采集逻辑不变。
+		return FoliageVisuals.build_gui_tree_mesh()
 	var builder := LowPolyBuilder.new()
 	match type_id:
-		"gui_tree":
-			_build_gui_tree(builder)
 		"stone":
 			_build_stone(builder)
 		"ramie":
@@ -45,28 +46,6 @@ static func _build_mesh(type_id: String) -> ArrayMesh:
 		_:
 			builder.add_box(Vector3(0.0, 0.4, 0.0), Vector3(0.6, 0.8, 0.6), Color(0.8, 0.3, 0.8))
 	return builder.commit()
-
-
-static func _build_gui_tree(b: LowPolyBuilder) -> void:
-	var trunk := Color(0.36, 0.23, 0.14)
-	var leaf_dark := Color(0.52, 0.60, 0.22)
-	var leaf_mid := Color(0.68, 0.70, 0.27)
-	var leaf_light := Color(0.84, 0.77, 0.34)
-	var fruit := Color(0.98, 0.62, 0.16)
-	b.add_prism(Vector3.ZERO, 0.42, 0.26, 3.0, 6, trunk, 0.0, false)
-	b.add_cone(Vector3(0.0, 1.8, 0.0), 2.9, 3.6, 6, leaf_dark, 0.0)
-	b.add_cone(Vector3(0.0, 3.5, 0.0), 2.2, 3.4, 6, leaf_mid, 0.45)
-	b.add_cone(Vector3(0.0, 5.0, 0.0), 1.5, 3.2, 6, leaf_light, 0.9)
-	# 桂果点缀，方便与普通视觉树区分
-	var fruits := [
-		Vector3(1.1, 2.6, 0.8),
-		Vector3(-1.2, 2.4, 0.3),
-		Vector3(0.4, 3.1, -1.1),
-		Vector3(-0.7, 4.1, 0.9),
-		Vector3(0.9, 4.5, -0.5),
-	]
-	for pos in fruits:
-		b.add_box(pos, Vector3(0.3, 0.3, 0.3), fruit, 0.4)
 
 
 static func _build_stone(b: LowPolyBuilder) -> void:

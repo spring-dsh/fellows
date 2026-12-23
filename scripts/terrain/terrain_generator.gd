@@ -41,18 +41,21 @@ const SUMMIT_FLAT_RADIUS: float = 16.0
 const SUMMIT_HEIGHT: float = 63.5
 
 # 青绿山水色板
-const COLOR_BASE := Color(0.52, 0.72, 0.54)
-const COLOR_MEADOW := Color(0.72, 0.94, 0.58)
-const COLOR_MEADOW_LIGHT := Color(0.92, 0.98, 0.62)
-const COLOR_FOREST := Color(0.32, 0.64, 0.40)
-const COLOR_MOUNTAIN := Color(0.45, 0.70, 0.80)
-const COLOR_MOUNTAIN_HIGH := Color(0.85, 0.91, 0.93)
-const COLOR_CLIFF := Color(0.38, 0.50, 0.58)
-const COLOR_BEACH := Color(0.98, 0.82, 0.55)
-const COLOR_BEACH_LIGHT := Color(1.0, 0.93, 0.70)
-const COLOR_POND_BED := Color(0.12, 0.42, 0.50)
-const COLOR_SHORE := Color(0.68, 0.75, 0.54)
-const COLOR_SUMMIT := Color(0.92, 0.94, 0.95)
+const COLOR_BASE := Color(0.38, 0.66, 0.42)             # 草地基础绿
+const COLOR_MEADOW := Color(0.55, 0.90, 0.42)           # 草甸石绿
+const COLOR_MEADOW_LIGHT := Color(0.86, 0.95, 0.46)     # 草甸鹅黄绿斑块
+const COLOR_FOREST := Color(0.16, 0.42, 0.29)           # 林下深绿
+const COLOR_FOREST_LIGHT := Color(0.24, 0.52, 0.33)     # 林下透光绿
+const COLOR_MOUNTAIN := Color(0.30, 0.60, 0.76)         # 山体青蓝
+const COLOR_MOUNTAIN_HIGH := Color(0.56, 0.78, 0.86)    # 高海拔浅青
+const COLOR_CLIFF := Color(0.66, 0.44, 0.26)            # 崖壁赭石
+const COLOR_CLIFF_LIGHT := Color(0.80, 0.58, 0.34)      # 崖壁亮赭
+const COLOR_BEACH := Color(0.90, 0.75, 0.50)            # 石滩浅赭
+const COLOR_BEACH_LIGHT := Color(1.0, 0.89, 0.64)       # 石滩亮沙
+const COLOR_POND_BED := Color(0.05, 0.30, 0.38)         # 水潭深底
+const COLOR_SHALLOW := Color(0.34, 0.64, 0.60)          # 水边浅青
+const COLOR_SHORE := Color(0.90, 0.84, 0.64)            # 水边浅沙
+const COLOR_SUMMIT := Color(0.96, 0.98, 1.0)            # 山顶月白积雪
 
 var seed_value: int = DEFAULT_SEED
 var heights: PackedFloat32Array = PackedFloat32Array()
@@ -60,6 +63,7 @@ var heights: PackedFloat32Array = PackedFloat32Array()
 var _noise_low: FastNoiseLite
 var _noise_detail: FastNoiseLite
 var _noise_ridge: FastNoiseLite
+var _noise_peaks: FastNoiseLite
 
 var _build_vertices: PackedVector3Array
 var _build_normals: PackedVector3Array
@@ -100,6 +104,15 @@ func _setup_noise() -> void:
 	_noise_ridge.fractal_octaves = 4
 	_noise_ridge.fractal_lacunarity = 2.0
 	_noise_ridge.fractal_gain = 0.5
+
+	_noise_peaks = FastNoiseLite.new()
+	_noise_peaks.seed = seed_value + 71
+	_noise_peaks.noise_type = FastNoiseLite.TYPE_SIMPLEX
+	_noise_peaks.frequency = 0.021
+	_noise_peaks.fractal_type = FastNoiseLite.FRACTAL_RIDGED
+	_noise_peaks.fractal_octaves = 3
+	_noise_peaks.fractal_lacunarity = 2.0
+	_noise_peaks.fractal_gain = 0.45
 
 
 ## 预计算 129×129 的高度网格，供网格、碰撞与出生点采样使用。
@@ -205,6 +218,7 @@ func _raw_height(x: float, z: float) -> float:
 	var low := _noise_low.get_noise_2d(x, z)
 	var detail := _noise_detail.get_noise_2d(x, z)
 	var ridge := clampf(_noise_ridge.get_noise_2d(x, z) * 0.5 + 0.5, 0.0, 1.0)
+	var peaks := clampf(_noise_peaks.get_noise_2d(x, z) * 0.5 + 0.5, 0.0, 1.0)
 
 	var h := BASE_HEIGHT
 	# 草甸平缓：压低噪声起伏
@@ -212,7 +226,7 @@ func _raw_height(x: float, z: float) -> float:
 	h += detail * 0.9 * (1.0 - meadow_w * 0.5) * (1.0 - pond_w)
 	h += meadow_w * 2.6
 
-	# 招摇林：中等起伏
+	# 招摇林：中等起伏（高度公式保持不变，确保 190 棵视觉树与 50 棵可砍桂树布局稳定）
 	h += forest_w * 14.0
 	h += detail * 3.0 * forest_w
 	h += low * 4.0 * forest_w
@@ -231,6 +245,32 @@ func _raw_height(x: float, z: float) -> float:
 	# 石滩：东南低台地
 	h -= beach_w * 2.1
 	h += detail * 1.2 * beach_w
+
+	# --- 美术完善：更自然的起伏（在远离招摇林资源布局处生效，保持 50 棵桂树位置不变） ---
+	# 草甸：进一步压平噪声，叠加很缓的丘陵起伏；forest_w >= 0.20 区域完全不变。
+	var meadow_delta_mask := meadow_w * clampf(1.0 - smoothstep(0.05, 0.20, forest_w), 0.0, 1.0)
+	if meadow_delta_mask > 0.0:
+		var roll := sin(x * 0.042 + low * 2.2) * 0.34 + cos(z * 0.036 - low * 1.7) * 0.28
+		h += meadow_delta_mask * (roll - low * 0.42 - detail * 0.30)
+
+	# 青丘山：只在 mountain_w >= 0.60 的高处加山脊线、山嘴与峰簇（其余区域高度不变）。
+	var mountain_delta_mask := smoothstep(0.60, 0.80, mountain_w)
+	if mountain_delta_mask > 0.0:
+		var angle := atan2(z - MOUNTAIN_CENTER.y, x - MOUNTAIN_CENTER.x)
+		var spur := pow(maxf(0.0, sin(angle * 5.0 + low * 3.0)), 3.0)
+		var spike := pow(peaks, 1.6)
+		h += mountain_delta_mask * mountain_core * (ridge * 5.0 + spur * 4.5 + spike * 8.0)
+
+	# 石滩：很轻的沙地起伏，让台地不死板。
+	var beach_delta := beach_w * (1.0 - spawn_flat) * (1.0 - meadow_w * 0.5)
+	if beach_delta > 0.0:
+		h += beach_delta * (sin(x * 0.09 + low * 1.5) * 0.16 + cos(z * 0.11 - low) * 0.13)
+
+	# 飞瀑潭：水线附近做出很缓的浅滩过渡（远离瀑布崖处生效）。
+	var shelf := smoothstep(0.20, 0.42, pond_w) * (1.0 - smoothstep(0.48, 0.70, pond_w))
+	shelf *= (1.0 - waterfall_w)
+	if shelf > 0.0:
+		h = lerpf(h, WATER_LEVEL - 0.35, shelf * 0.35)
 
 	# 出生点整平
 	h = lerpf(h, SPAWN_HEIGHT, spawn_flat)
@@ -255,36 +295,46 @@ func _face_color(center: Vector3, normal: Vector3, rng: RandomNumberGenerator) -
 	var summit_w := _region_weight(p, ALTAR_POINT, SUMMIT_RADIUS)
 
 	var patch := clampf(_noise_detail.get_noise_2d(center.x * 0.5, center.z * 0.5) * 0.5 + 0.5, 0.0, 1.0)
-	var meadow_mix := clampf(meadow_w * 1.25, 0.0, 1.0)
+	var meadow_mix := clampf(meadow_w * 1.3, 0.0, 1.0)
 	var col := COLOR_BASE.lerp(COLOR_MEADOW, meadow_mix)
 	# 草甸鹅黄绿斑块
-	col = col.lerp(COLOR_MEADOW_LIGHT, patch * 0.35 * meadow_mix)
+	col = col.lerp(COLOR_MEADOW_LIGHT, patch * 0.38 * meadow_mix)
 
-	# 招摇林地表
-	col = col.lerp(COLOR_FOREST, clampf(forest_w * 1.35, 0.0, 1.0))
+	# 招摇林地表：林下深绿 + 透光浅绿斑块
+	var forest_mix := clampf(forest_w * 1.4, 0.0, 1.0)
+	col = col.lerp(COLOR_FOREST, forest_mix)
+	col = col.lerp(COLOR_FOREST_LIGHT, patch * 0.30 * forest_mix)
 
-	# 青丘山：随海拔由青蓝过渡到浅青灰
-	var altitude := clampf((center.y - 18.0) / 34.0, 0.0, 1.0)
-	var mountain_col := COLOR_MOUNTAIN.lerp(COLOR_MOUNTAIN_HIGH, altitude * 0.85)
-	var mountain_mix := clampf(maxf(mountain_w * 1.5, (center.y - 24.0) / 18.0), 0.0, 1.0)
+	# 青丘山：随海拔青蓝 → 浅青 → 月白积雪
+	var altitude := center.y
+	var high := clampf((altitude - 22.0) / 30.0, 0.0, 1.0)
+	var snow := smoothstep(43.0, 54.0, altitude) * (0.55 + 0.45 * clampf(normal.y, 0.0, 1.0))
+	var mountain_col := COLOR_MOUNTAIN.lerp(COLOR_MOUNTAIN_HIGH, high * 0.78)
+	mountain_col = mountain_col.lerp(COLOR_SUMMIT, clampf(snow, 0.0, 1.0) * 0.92)
+	var mountain_mix := clampf(maxf(smoothstep(0.35, 0.85, mountain_w) * 0.95, (altitude - 28.0) / 20.0), 0.0, 1.0)
 	col = col.lerp(mountain_col, mountain_mix)
 
-	# 陡坡露岩
-	var steep := clampf((0.86 - normal.y) / 0.30, 0.0, 1.0)
-	col = col.lerp(COLOR_CLIFF, steep * 0.72)
+	# 陡坡崖壁：赭石（高海拔积雪面留白雪色）
+	var steep := clampf((0.84 - normal.y) / 0.26, 0.0, 1.0)
+	var cliff_col := COLOR_CLIFF.lerp(COLOR_CLIFF_LIGHT, patch * 0.5)
+	col = col.lerp(cliff_col, steep * 0.80 * (1.0 - clampf(snow, 0.0, 1.0) * 0.78))
 
 	# 石滩赭色
-	var beach_col := COLOR_BEACH.lerp(COLOR_BEACH_LIGHT, patch * 0.45)
+	var beach_col := COLOR_BEACH.lerp(COLOR_BEACH_LIGHT, patch * 0.5)
 	col = col.lerp(beach_col, clampf(beach_w * 1.35, 0.0, 1.0))
 
-	# 飞瀑潭水岸与水底
-	col = col.lerp(COLOR_SHORE, clampf(pond_w * 1.2, 0.0, 1.0) * 0.55)
-	if center.y < WATER_LEVEL + 1.2:
-		var depth := clampf((WATER_LEVEL + 1.2 - center.y) / 6.0, 0.0, 1.0)
-		col = col.lerp(COLOR_POND_BED, clampf(maxf(depth, pond_w * 0.6), 0.0, 1.0))
+	# 飞瀑潭：水边浅沙 → 浅青 → 深青水底
+	var shore_band := clampf(1.0 - absf(center.y - (WATER_LEVEL + 0.35)) / 1.6, 0.0, 1.0)
+	var shore_mix := clampf(pond_w * 3.0, 0.0, 1.0) * shore_band
+	col = col.lerp(COLOR_SHORE, shore_mix * 0.9)
+	if center.y < WATER_LEVEL + 0.35:
+		var depth := clampf((WATER_LEVEL + 0.35 - center.y) / 5.0, 0.0, 1.0)
+		col = col.lerp(COLOR_SHALLOW, smoothstep(0.0, 0.28, depth))
+		col = col.lerp(COLOR_POND_BED, smoothstep(0.22, 0.80, depth) * clampf(maxf(pond_w * 1.2, depth), 0.0, 1.0))
 
-	# 山顶祭坛区浅色岩面
-	col = col.lerp(COLOR_SUMMIT, clampf(summit_w * 1.2, 0.0, 1.0))
+	# 山顶祭坛区：月白积雪岩面
+	var summit_mix := clampf(summit_w * 1.15, 0.0, 1.0) * smoothstep(42.0, 54.0, altitude)
+	col = col.lerp(COLOR_SUMMIT, summit_mix)
 
 	# 逐面轻微明暗抖动，强化低模小三角面
 	var v := rng.randf_range(0.90, 1.10)
