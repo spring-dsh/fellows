@@ -21,7 +21,7 @@
 
 ## 运行方式（Godot 4）
 
-工程使用 Godot 4（GL Compatibility 渲染器，占位资产，无需额外资源包）。
+工程使用 Godot 4（GL Compatibility 渲染器，地形程序化生成，无需额外资源包）。
 
 1. 安装 Godot 4.4 或更高版本（标准版即可，无需 .NET；开发与验证使用 Godot 4.8-stable）。
 2. 用 Godot 编辑器打开仓库根目录的 `project.godot`，按 `F5` 运行主场景。
@@ -41,20 +41,33 @@
 
 ### 当前场景
 
-`scenes/main.tscn` 为唯一主场景：一块 40×40 的占位地面、若干占位方块（参照物）、一个可移动角色（`scenes/player.tscn`，WASD + 鼠标控制第三人称相机）、方向光和提示文字。
+`scenes/main.tscn` 为唯一主场景：占位地面已替换为程序化生成的**青丘原低模地形原型**（512m × 512m、4m 网格、32768 三角、平面着色 + 青绿山水顶点色、固定种子 `20261223` 可配置），包含五个地标区：
 
-![主场景运行截图（占位资产）](docs/screenshots/main-scene.png)
+- **石滩**（东南低处，出生点所在，赭色三角面 + 石块占位）
+- **青丘草甸**（中部平缓草地）
+- **招摇林**（西北起伏 + 低模树木占位）
+- **飞瀑潭**（西侧低洼水潭 + 半透明青色水面 + 瀑布占位）
+- **青丘山**（西北高地 + 山顶祭坛占位）
+
+地形带 `ConcavePolygonShape3D` 碰撞与地图边界，出生点保证站在地面上；保留 1 个参照柱与 1 个参照箱、可移动角色（`scenes/player.tscn`，沿用 WASD + 鼠标第三人称相机）、方向光和提示文字。生成参数、种子与地标坐标见 [docs/terrain.md](docs/terrain.md)。
+
+![出生点平视青丘山方向（青丘原低模地形原型）](docs/screenshots/terrain-spawn.png)
+
+![高空俯瞰五地标（青丘原低模地形原型）](docs/screenshots/terrain-overview.png)
 
 ### 目录
 
 - `project.godot`：Godot 工程配置与输入映射
-- `scenes/main.tscn`：主场景（地面、参照物、角色、灯光、界面提示）
+- `scenes/main.tscn`：主场景（青丘原地形、水面与地标占位、参照物、角色、灯光、界面提示）
 - `scenes/player.tscn`：角色与第三人称相机
 - `scripts/player.gd`：角色移动与视角控制
+- `scripts/terrain/terrain_generator.gd`：青丘原高度函数、噪声、低模地形网格与碰撞面生成
+- `scripts/terrain/qingqiu_terrain.gd`：地形节点（碰撞、水面、瀑布、树木、祭坛、石块、边界与出生点）
+- `docs/terrain.md`：地形生成参数、种子、五地标坐标与验证说明
 - `export_presets.cfg`：Windows 桌面导出预设（单文件内嵌 PCK）
 - `scripts/export-windows.sh`：按当前 `VERSION` 导出 Windows 构建包的可复现脚本
 - `docs/releases/`：版本交付说明模板与各版本交付说明
 
 ### 当前范围
 
-垂直切片基线只包含占位地面与可操作角色；建造、战斗、Boss、联机、生存数值与多 biome 后续单独开单，本阶段不使用美术/音频资产包。
+垂直切片当前包含程序化青丘原低模地形原型（五地标区、碰撞、水面与占位物）与可操作角色；建造、采集、战斗、Boss、联机、生存数值与多 biome 后续单独开单，本阶段不使用外部美术/音频资源包。

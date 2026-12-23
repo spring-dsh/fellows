@@ -1,23 +1,18 @@
-[gd_scene load_steps=13 format=3]
+[gd_scene load_steps=10 format=3]
 
 [ext_resource type="PackedScene" path="res://scenes/player.tscn" id="1_player"]
+[ext_resource type="Script" path="res://scripts/terrain/qingqiu_terrain.gd" id="2_terrain"]
 
 [sub_resource type="Environment" id="Environment_main"]
 background_mode = 1
-background_color = Color(0.55, 0.72, 0.9, 1)
+background_color = Color(0.58, 0.75, 0.9, 1)
 ambient_light_source = 2
 ambient_light_color = Color(0.75, 0.8, 0.9, 1)
-ambient_light_energy = 0.6
-
-[sub_resource type="BoxMesh" id="BoxMesh_ground"]
-size = Vector3(40, 0.4, 40)
-
-[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_ground"]
-albedo_color = Color(0.27, 0.45, 0.28, 1)
-roughness = 1.0
-
-[sub_resource type="BoxShape3D" id="BoxShape3D_ground"]
-size = Vector3(40, 0.4, 40)
+ambient_light_energy = 0.78
+fog_enabled = true
+fog_light_color = Color(0.68, 0.82, 0.88, 1)
+fog_density = 0.00025
+fog_sky_affect = 0.0
 
 [sub_resource type="BoxMesh" id="BoxMesh_pillar"]
 size = Vector3(1.5, 3, 1.5)
@@ -46,23 +41,20 @@ environment = SubResource("Environment_main")
 
 [node name="Sun" type="DirectionalLight3D" parent="."]
 rotation_degrees = Vector3(-50, -30, 0)
+light_energy = 1.25
 shadow_enabled = true
+directional_shadow_max_distance = 260.0
 
-[node name="Ground" type="StaticBody3D" parent="."]
-position = Vector3(0, -0.2, 0)
-
-[node name="Mesh" type="MeshInstance3D" parent="Ground"]
-mesh = SubResource("BoxMesh_ground")
-surface_material_override/0 = SubResource("StandardMaterial3D_ground")
-
-[node name="CollisionShape3D" type="CollisionShape3D" parent="Ground"]
-shape = SubResource("BoxShape3D_ground")
+[node name="Terrain" type="Node3D" parent="."]
+script = ExtResource("2_terrain")
+terrain_seed = 20261223
 
 [node name="Player" parent="." instance=ExtResource("1_player")]
-position = Vector3(0, 0.1, 0)
+position = Vector3(100, 4.2, 110)
+rotation_degrees = Vector3(0, 45, 0)
 
 [node name="PillarA" type="StaticBody3D" parent="."]
-position = Vector3(6, 1.5, -6)
+position = Vector3(113, 1.5, 101)
 
 [node name="Mesh" type="MeshInstance3D" parent="PillarA"]
 mesh = SubResource("BoxMesh_pillar")
@@ -71,18 +63,8 @@ surface_material_override/0 = SubResource("StandardMaterial3D_pillar")
 [node name="CollisionShape3D" type="CollisionShape3D" parent="PillarA"]
 shape = SubResource("BoxShape3D_pillar")
 
-[node name="PillarB" type="StaticBody3D" parent="."]
-position = Vector3(-7, 1.5, -4)
-
-[node name="Mesh" type="MeshInstance3D" parent="PillarB"]
-mesh = SubResource("BoxMesh_pillar")
-surface_material_override/0 = SubResource("StandardMaterial3D_pillar")
-
-[node name="CollisionShape3D" type="CollisionShape3D" parent="PillarB"]
-shape = SubResource("BoxShape3D_pillar")
-
 [node name="Crate" type="StaticBody3D" parent="."]
-position = Vector3(3, 0.75, 5)
+position = Vector3(88, 0.75, 118)
 
 [node name="Mesh" type="MeshInstance3D" parent="Crate"]
 mesh = SubResource("BoxMesh_crate")
