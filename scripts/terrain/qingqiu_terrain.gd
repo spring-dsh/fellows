@@ -152,9 +152,12 @@ func build() -> void:
 	_build_forest()
 	_build_bamboo_and_giants()
 	_build_understory()
+	_build_forest_details()
+	_build_forest_path_rocks()
 	_build_grass()
 	_build_shore_details()
 	_build_mist_and_clouds()
+	_build_sun_shafts()
 	_build_bounds()
 	_snap_reference_props()
 	_place_player()
@@ -323,7 +326,7 @@ func _build_waterfall() -> void:
 	var rocks := MeshInstance3D.new()
 	rocks.name = "WaterfallCliff"
 	rocks.mesh = rock_builder.commit()
-	rocks.material_override = _get_prop_material()
+	rocks.material_override = _get_rock_material()
 	add_child(rocks)
 
 	# 瀑布水帘（主帘 + 前层亮帘）：自崖顶跌入水潭的流动水带
@@ -668,7 +671,7 @@ func _build_beach_rocks() -> void:
 	var rocks := MeshInstance3D.new()
 	rocks.name = "BeachRocks"
 	rocks.mesh = builder.commit()
-	rocks.material_override = _get_prop_material()
+	rocks.material_override = _get_rock_material()
 	add_child(rocks)
 
 	# 石滩卵石（MultiMesh）
@@ -780,7 +783,9 @@ func _build_forest() -> void:
 		if Vector2(dhx, dhz).length() / 4.0 > 0.62:
 			continue
 		var s := rng.randf_range(0.9, 1.65)
-		var basis := Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(s, s * rng.randf_range(0.9, 1.15), s))
+		var yaw := rng.randf() * TAU
+		var sy := rng.randf_range(0.9, 1.15)
+		var basis := Basis(Vector3.UP, yaw).scaled(Vector3(s, s * sy, s))
 		var tree_transform := Transform3D(basis, Vector3(p.x, generator.surface_height(p.x, p.y) - 0.15, p.y))
 		_visual_tree_points.append(p)
 		var idx := _forest_tree_placed_count(lists)
@@ -793,13 +798,23 @@ func _build_forest() -> void:
 			variant = 2
 		else:
 			variant = 3
+		if variant == 0:
+			# 高大针叶树：基础高约 10.6m，纵向缩放 1.45–2.35 → 15–25m；X/Z 位置完全不变
+			var h_scale := clampf(s * sy * 1.62, 1.45, 2.25)
+			basis = Basis(Vector3.UP, yaw).scaled(Vector3(s, h_scale, s))
+			tree_transform = Transform3D(basis, Vector3(p.x, generator.surface_height(p.x, p.y) - 0.15, p.y))
+		else:
+			# 其余 3 种树形也拉高到 11–19m，形成林冠遮蔽（位置仍逐点不变）
+			var h_scale2 := clampf(s * sy * 1.85, 1.55, 2.55)
+			basis = Basis(Vector3.UP, yaw).scaled(Vector3(s, h_scale2, s))
+			tree_transform = Transform3D(basis, Vector3(p.x, generator.surface_height(p.x, p.y) - 0.15, p.y))
 		(lists[variant] as Array).append(tree_transform)
 
-	var foliage_material: Material = FoliageVisuals.get_foliage_material()
-	_add_multimesh("ForestTrees", conifers, FoliageVisuals.build_forest_tree_mesh(0), foliage_material, true)
-	_add_multimesh("ForestTreesClusters", clusters, FoliageVisuals.build_forest_tree_mesh(1), foliage_material, true)
-	_add_multimesh("ForestTreesUmbrella", umbrellas, FoliageVisuals.build_forest_tree_mesh(2), foliage_material, true)
-	_add_multimesh("ForestTreesPines", pines, FoliageVisuals.build_forest_tree_mesh(3), foliage_material, true)
+	var forest_material: Material = FoliageVisuals.get_forest_material()
+	_add_multimesh("ForestTrees", conifers, FoliageVisuals.build_forest_tree_mesh(0), forest_material, true)
+	_add_multimesh("ForestTreesClusters", clusters, FoliageVisuals.build_forest_tree_mesh(1), forest_material, true)
+	_add_multimesh("ForestTreesUmbrella", umbrellas, FoliageVisuals.build_forest_tree_mesh(2), forest_material, true)
+	_add_multimesh("ForestTreesPines", pines, FoliageVisuals.build_forest_tree_mesh(3), forest_material, true)
 
 
 func _forest_tree_placed_count(lists: Array) -> int:
@@ -812,6 +827,7 @@ func _forest_tree_placed_count(lists: Array) -> int:
 func _build_bamboo_and_giants() -> void:
 	_giant_tree_points.clear()
 	var foliage_material: Material = FoliageVisuals.get_foliage_material()
+	var forest_material: Material = FoliageVisuals.get_forest_material()
 	# 1–2 棵巨树：在招摇林内挑选离既有树较远的林间空地
 	var grng := RandomNumberGenerator.new()
 	grng.seed = terrain_seed + 707
@@ -852,7 +868,7 @@ func _build_bamboo_and_giants() -> void:
 		var gi := MeshInstance3D.new()
 		gi.name = "GiantTreeA" if _giant_tree_points.size() == 1 else "GiantTreeB"
 		gi.mesh = giant_mesh
-		gi.material_override = foliage_material
+		gi.material_override = forest_material
 		gi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 		var gs := 1.52 if _giant_tree_points.size() == 1 else 1.28
 		gi.position = Vector3(p.x, generator.surface_height(p.x, p.y) - 0.25, p.y)
@@ -914,12 +930,14 @@ func _build_understory() -> void:
 	var frng := RandomNumberGenerator.new()
 	frng.seed = terrain_seed + 808
 	var f_attempts := 0
-	while fern_transforms.size() < 620 and f_attempts < 16000:
+	while fern_transforms.size() < 1750 and f_attempts < 55000:
 		f_attempts += 1
 		var angle := frng.randf() * TAU
 		var dist := sqrt(frng.randf()) * (QingqiuTerrainGenerator.FOREST_RADIUS - 8.0)
 		var p := QingqiuTerrainGenerator.FOREST_CENTER + Vector2(cos(angle), sin(angle)) * dist
 		if absf(p.x) > 242.0 or absf(p.y) > 242.0:
+			continue
+		if TerrainSplat.near_path(p, 0.35):
 			continue
 		if generator.region_weight(p, "forest") < 0.30:
 			continue
@@ -949,12 +967,14 @@ func _build_understory() -> void:
 	var srng := RandomNumberGenerator.new()
 	srng.seed = terrain_seed + 818
 	var s_attempts := 0
-	while shrub_transforms.size() < 260 and s_attempts < 9000:
+	while shrub_transforms.size() < 520 and s_attempts < 22000:
 		s_attempts += 1
 		var angle := srng.randf() * TAU
 		var dist := sqrt(srng.randf()) * (QingqiuTerrainGenerator.FOREST_RADIUS - 8.0)
 		var p := QingqiuTerrainGenerator.FOREST_CENTER + Vector2(cos(angle), sin(angle)) * dist
 		if absf(p.x) > 242.0 or absf(p.y) > 242.0:
+			continue
+		if TerrainSplat.near_path(p, 0.55):
 			continue
 		if generator.region_weight(p, "forest") < 0.30:
 			continue
@@ -975,7 +995,7 @@ func _build_understory() -> void:
 		shrub_transforms.append(Transform3D(basis, Vector3(p.x, generator.surface_height(p.x, p.y) - 0.04, p.y)))
 	# 草甸边缘的零星灌木
 	var m_attempts := 0
-	while shrub_transforms.size() < 310 and m_attempts < 9000:
+	while shrub_transforms.size() < 570 and m_attempts < 16000:
 		m_attempts += 1
 		var angle := srng.randf() * TAU
 		var dist := sqrt(srng.randf()) * (QingqiuTerrainGenerator.MEADOW_RADIUS - 10.0)
@@ -995,6 +1015,227 @@ func _build_understory() -> void:
 		var basis := Basis(Vector3.UP, srng.randf() * TAU).scaled(Vector3(s, s * srng.randf_range(0.78, 1.08), s))
 		shrub_transforms.append(Transform3D(basis, Vector3(p.x, generator.surface_height(p.x, p.y) - 0.04, p.y)))
 	_add_multimesh("ForestShrubs", shrub_transforms, FoliageVisuals.build_shrub_mesh(), FoliageVisuals.get_grass_material(0.018), false)
+
+
+# ============================================================================
+# 招摇林林下细节：蘑菇丛 / 垂挂藤蔓
+# ============================================================================
+
+func _build_forest_details() -> void:
+	# 蘑菇丛：林下阴湿处成簇（MultiMesh）
+	var mrng := RandomNumberGenerator.new()
+	mrng.seed = terrain_seed + 909
+	var mushroom_transforms: Array[Transform3D] = []
+	var m_attempts := 0
+	while mushroom_transforms.size() < 300 and m_attempts < 24000:
+		m_attempts += 1
+		var angle := mrng.randf() * TAU
+		var dist := sqrt(mrng.randf()) * (QingqiuTerrainGenerator.FOREST_RADIUS - 8.0)
+		var p := QingqiuTerrainGenerator.FOREST_CENTER + Vector2(cos(angle), sin(angle)) * dist
+		if absf(p.x) > 242.0 or absf(p.y) > 242.0:
+			continue
+		if TerrainSplat.near_path(p, 0.55):
+			continue
+		if generator.region_weight(p, "forest") < 0.45:
+			continue
+		if generator.region_weight(p, "mountain") > 0.45 or generator.region_weight(p, "pond") > 0.07:
+			continue
+		var h := generator.ground_height(p.x, p.y)
+		if h <= QingqiuTerrainGenerator.WATER_LEVEL + 1.4 or h > 34.0:
+			continue
+		var blocked := false
+		for tp in _visual_tree_points:
+			if p.distance_to(tp) < 1.0:
+				blocked = true
+				break
+		if blocked:
+			continue
+		var dhx := generator.ground_height(p.x + 2.0, p.y) - generator.ground_height(p.x - 2.0, p.y)
+		var dhz := generator.ground_height(p.x, p.y + 2.0) - generator.ground_height(p.x, p.y - 2.0)
+		if Vector2(dhx, dhz).length() / 4.0 > 0.85:
+			continue
+		var s := mrng.randf_range(0.62, 1.28)
+		var basis := Basis(Vector3.UP, mrng.randf() * TAU).scaled(Vector3(s, s, s))
+		mushroom_transforms.append(Transform3D(basis, Vector3(p.x, generator.surface_height(p.x, p.y) - 0.02, p.y)))
+	_add_multimesh("ForestMushrooms", mushroom_transforms, FoliageVisuals.build_mushroom_mesh(), FoliageVisuals.get_grass_material(0.0), false)
+
+	# 垂挂藤蔓：每棵树 0–2 条，从枝干高度向下垂（MultiMesh）
+	var vrng := RandomNumberGenerator.new()
+	vrng.seed = terrain_seed + 919
+	var vine_transforms: Array[Transform3D] = []
+	for tp in _visual_tree_points:
+		var roll := vrng.randf()
+		var count := 1
+		if roll > 0.62:
+			count = 2
+		elif roll < 0.10:
+			count = 0
+		for vi in count:
+			var a := vrng.randf() * TAU
+			var rad := vrng.randf_range(0.42, 0.92)
+			var p := tp + Vector2(cos(a), sin(a)) * rad
+			var h := generator.surface_height(tp.x, tp.y)
+			var y := h + vrng.randf_range(4.2, 6.4)
+			var s := vrng.randf_range(0.78, 1.22)
+			var basis := Basis(Vector3.UP, vrng.randf() * TAU).scaled(Vector3(s, s * vrng.randf_range(0.85, 1.25), s))
+			vine_transforms.append(Transform3D(basis, Vector3(p.x, y, p.y)))
+	_add_multimesh("ForestVines", vine_transforms, FoliageVisuals.build_vine_mesh(), FoliageVisuals.get_foliage_material(), false)
+
+
+# ============================================================================
+# 招摇林土路：路边岩石 + 英雄区路旁铜矿露头（青蓝发光矿脉）
+# ============================================================================
+
+func _build_forest_path_rocks() -> void:
+	var rock_colors := [
+		Color(0.40, 0.44, 0.42),
+		Color(0.31, 0.36, 0.35),
+		Color(0.48, 0.50, 0.44),
+		Color(0.36, 0.40, 0.36),
+	]
+	# 沿土路两侧散布苔石（合并网格，rock_moss 材质）
+	var builder := LowPolyBuilder.new()
+	var rrng := RandomNumberGenerator.new()
+	rrng.seed = terrain_seed + 1001
+	var path := TerrainSplat.PATH_POINTS
+	var placed := 0
+	var attempts := 0
+	while placed < 34 and attempts < 1600:
+		attempts += 1
+		var seg := rrng.randi_range(0, path.size() - 2)
+		var t := rrng.randf()
+		var a: Vector2 = path[seg]
+		var b: Vector2 = path[seg + 1]
+		var dirv := (b - a).normalized()
+		var perp := Vector2(-dirv.y, dirv.x)
+		var side := 1.0 if rrng.randf() < 0.5 else -1.0
+		var off := rrng.randf_range(2.15, 3.8)
+		var p := a.lerp(b, t) + perp * side * off
+		if absf(p.x) > 242.0 or absf(p.y) > 242.0:
+			continue
+		if generator.region_weight(p, "forest") < 0.30:
+			continue
+		if TerrainSplat.near_path(p, 0.2):
+			continue
+		var too_close := false
+		for tp in _visual_tree_points:
+			if p.distance_to(tp) < 1.2:
+				too_close = true
+				break
+		if too_close:
+			continue
+		var h := generator.surface_height(p.x, p.y)
+		var radius := rrng.randf_range(0.38, 1.05)
+		var height := radius * rrng.randf_range(0.7, 1.25)
+		var yaw := rrng.randf() * TAU
+		var col: Color = rock_colors[rrng.randi_range(0, rock_colors.size() - 1)]
+		builder.add_prism(Vector3(p.x, h - 0.22, p.y), radius, radius * rrng.randf_range(0.55, 0.76), height + 0.22, rrng.randi_range(5, 7), col, yaw, true)
+		if radius > 0.65:
+			var bdir := Vector2(cos(yaw + 1.1), sin(yaw + 1.1))
+			var sp := p + bdir * radius * 0.85
+			builder.add_prism(Vector3(sp.x, generator.surface_height(sp.x, sp.y) - 0.12, sp.y), radius * 0.48, radius * 0.30, height * 0.72, 5, rock_colors[(placed + 1) % rock_colors.size()], yaw + 0.5, true)
+		var pebble_off := Vector2(cos(yaw - 0.9), sin(yaw - 0.9)) * radius * 1.35
+		var pp := p + pebble_off
+		var prad := rrng.randf_range(0.14, 0.3)
+		builder.add_prism(Vector3(pp.x, generator.surface_height(pp.x, pp.y) - 0.08, pp.y), prad, prad * 0.6, prad * 1.35, 5, rock_colors[(placed + 2) % rock_colors.size()], yaw, true)
+		placed += 1
+	var rocks := MeshInstance3D.new()
+	rocks.name = "ForestPathRocks"
+	rocks.mesh = builder.commit()
+	rocks.material_override = _get_rock_material()
+	rocks.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+	add_child(rocks)
+
+	# 英雄区路旁铜矿露头：大块苔石 + 青蓝发光矿脉 / 晶簇 + 点光（不可采集的景观露头）
+	var outcrop_center := Vector2(-78.35, -83.85)
+	var base_y := generator.surface_height(outcrop_center.x, outcrop_center.y)
+	var rock_b := LowPolyBuilder.new()
+	var rock_specs := [
+		[Vector2(-0.2, 0.0), 1.55, 2.45, 7, 0.3],
+		[Vector2(1.05, 0.55), 1.15, 1.75, 6, 1.1],
+		[Vector2(-0.95, 0.42), 0.95, 1.35, 6, 0.7],
+		[Vector2(0.45, -1.0), 0.7, 0.9, 5, 1.9],
+		[Vector2(-1.55, -0.75), 0.55, 0.75, 5, 0.4],
+	]
+	for ri in rock_specs.size():
+		var rs: Array = rock_specs[ri]
+		var c: Vector2 = rs[0]
+		var r: float = rs[1]
+		var hh: float = rs[2]
+		var yaw := float(rs[4])
+		# 圆润苔石（椭球叠块，避免方形石板感）
+		rock_b.add_ellipsoid(Vector3(c.x, hh * 0.46, c.y), Vector3(r, hh * 0.56, r * 0.86), 5, 8, rock_colors[ri % rock_colors.size()], rock_colors[(ri + 1) % rock_colors.size()], yaw)
+		rock_b.add_ellipsoid(Vector3(c.x + r * 0.42, hh * 0.30, c.y - r * 0.25), Vector3(r * 0.66, hh * 0.42, r * 0.62), 4, 7, rock_colors[(ri + 2) % rock_colors.size()], rock_colors[ri % rock_colors.size()], yaw + 0.6)
+		# 顶部苔藓
+		rock_b.add_ellipsoid(Vector3(c.x - r * 0.12, hh * 0.92, c.y + r * 0.08), Vector3(r * 0.52, hh * 0.14, r * 0.48), 4, 7, Color(0.15, 0.28, 0.15), Color(0.10, 0.19, 0.11), yaw)
+	rock_b.add_prism(Vector3(-1.2, 0.2, -0.85), 0.42, 0.28, 0.55, 6, rock_colors[1], 0.6, true)
+	rock_b.add_prism(Vector3(0.75, 0.1, -0.55), 0.38, 0.24, 0.48, 6, rock_colors[2], 1.3, true)
+
+	var glow_b := LowPolyBuilder.new()
+	var cyan := Color(0.24, 0.86, 1.0)
+	var cyan_soft := Color(0.42, 0.92, 1.0)
+	# 露头西南面（面向路径来向）的矿脉折线：沿巨石表面斜向延伸
+	_add_glow_vein(glow_b, [Vector3(-1.25, 2.0, -0.85), Vector3(-1.05, 1.55, -1.1), Vector3(-1.18, 1.05, -1.05), Vector3(-0.95, 0.55, -1.18)], 0.10, Vector3(-0.7, 0.25, -0.65).normalized(), cyan)
+	_add_glow_vein(glow_b, [Vector3(-1.05, 1.55, -1.1), Vector3(-0.55, 1.42, -1.32), Vector3(-0.38, 1.05, -1.36)], 0.075, Vector3(-0.5, 0.25, -0.8).normalized(), cyan_soft)
+	_add_glow_vein(glow_b, [Vector3(-0.45, 2.15, -0.95), Vector3(-0.72, 1.85, -1.12), Vector3(-0.55, 1.5, -1.28)], 0.07, Vector3(-0.35, 0.4, -0.82).normalized(), cyan_soft)
+	_add_glow_vein(glow_b, [Vector3(0.55, 1.55, -0.7), Vector3(0.25, 1.35, -0.98), Vector3(0.48, 0.95, -1.0)], 0.09, Vector3(0.1, 0.25, -0.95).normalized(), cyan)
+	_add_glow_vein(glow_b, [Vector3(1.45, 1.35, 0.3), Vector3(1.15, 1.05, -0.05), Vector3(1.28, 0.7, -0.1)], 0.085, Vector3(0.65, 0.25, -0.7).normalized(), cyan)
+	_add_glow_vein(glow_b, [Vector3(-1.72, 1.1, 0.25), Vector3(-1.45, 0.95, -0.2), Vector3(-1.42, 0.55, -0.35)], 0.08, Vector3(-0.85, 0.25, -0.4).normalized(), cyan_soft)
+	# 晶簇：从石缝中伸出的青蓝晶柱
+	var crystal_specs := [
+		[Vector3(-0.85, 2.2, -0.62), 0.055, 0.40, 0.2], [Vector3(-0.62, 2.3, -0.72), 0.045, 0.30, 1.1],
+		[Vector3(0.55, 1.58, -0.78), 0.05, 0.34, 0.6], [Vector3(1.3, 1.3, 0.12), 0.045, 0.30, 0.9],
+		[Vector3(-1.5, 0.9, 0.16), 0.04, 0.26, 0.3], [Vector3(0.15, 0.3, -1.38), 0.045, 0.32, 0.7],
+	]
+	for cs in crystal_specs:
+		var cp: Vector3 = cs[0]
+		var cr: float = cs[1]
+		var ch: float = cs[2]
+		glow_b.add_prism(cp, cr, cr * 0.35, ch, 5, cyan if int(float(cs[3]) * 10.0) % 2 == 0 else cyan_soft, float(cs[3]), true)
+
+	var outcrop := Node3D.new()
+	outcrop.name = "HeroCopperOutcrop"
+	outcrop.position = Vector3(outcrop_center.x, base_y, outcrop_center.y)
+	add_child(outcrop)
+	var rock_mi := MeshInstance3D.new()
+	rock_mi.name = "OutcropRock"
+	rock_mi.mesh = rock_b.commit()
+	rock_mi.material_override = _get_rock_material()
+	rock_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+	outcrop.add_child(rock_mi)
+	var glow_mi := MeshInstance3D.new()
+	glow_mi.name = "OutcropGlow"
+	glow_mi.mesh = glow_b.commit()
+	glow_mi.material_override = GlowMaterial.get_cyan()
+	glow_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	outcrop.add_child(glow_mi)
+	var light := OmniLight3D.new()
+	light.name = "OutcropLight"
+	light.position = Vector3(-0.9, 1.6, -0.9)
+	light.light_color = Color(0.30, 0.86, 1.0)
+	light.light_energy = 0.45
+	light.omni_range = 7.0
+	light.omni_attenuation = 1.45
+	light.shadow_enabled = false
+	outcrop.add_child(light)
+	var light2 := OmniLight3D.new()
+	light2.name = "OutcropLightBack"
+	light2.position = Vector3(0.8, 1.2, 0.4)
+	light2.light_color = Color(0.34, 0.88, 1.0)
+	light2.light_energy = 0.22
+	light2.omni_range = 5.5
+	light2.omni_attenuation = 1.5
+	light2.shadow_enabled = false
+	outcrop.add_child(light2)
+
+
+func _add_glow_vein(builder: LowPolyBuilder, points: Array, width: float, outward: Vector3, color: Color) -> void:
+	for i in points.size() - 1:
+		var a: Vector3 = points[i] + outward * 0.05
+		var c: Vector3 = points[i + 1] + outward * 0.05
+		var dir := (c - a).normalized()
+		var side := dir.cross(outward).normalized() * width * 0.5
+		builder.add_quad(a - side, a + side, c + side, c - side, color, outward)
 
 
 # ============================================================================
@@ -1066,9 +1307,9 @@ func _build_forest_grass() -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = terrain_seed + 404
 	var transforms: Array[Transform3D] = []
-	var target := 5500
+	var target := 9000
 	var attempts := 0
-	while transforms.size() < target and attempts < 90000:
+	while transforms.size() < target and attempts < 150000:
 		attempts += 1
 		var angle := rng.randf() * TAU
 		var dist := sqrt(rng.randf()) * (QingqiuTerrainGenerator.FOREST_RADIUS - 6.0)
@@ -1091,6 +1332,8 @@ func _build_forest_grass() -> void:
 
 func _is_grass_point_ok(p: Vector2, kind: int) -> bool:
 	if absf(p.x) > QingqiuTerrainGenerator.HALF_SIZE - 8.0 or absf(p.y) > QingqiuTerrainGenerator.HALF_SIZE - 8.0:
+		return false
+	if kind == 1 and TerrainSplat.near_path(p, 0.25):
 		return false
 	if generator.region_weight(p, "pond") > 0.12:
 		return false
@@ -1240,7 +1483,7 @@ func _build_shore_details() -> void:
 	var pond_rocks := MeshInstance3D.new()
 	pond_rocks.name = "PondRocks"
 	pond_rocks.mesh = rock_builder.commit()
-	pond_rocks.material_override = _get_prop_material()
+	pond_rocks.material_override = _get_rock_material()
 	add_child(pond_rocks)
 
 
@@ -1297,6 +1540,92 @@ func _build_mist_and_clouds() -> void:
 		var basis := Basis(Vector3.UP, crng.randf() * TAU).scaled(Vector3(s, s * crng.randf_range(0.55, 0.75), s * crng.randf_range(0.75, 1.0)))
 		waist_transforms.append(Transform3D(basis, p))
 	_add_multimesh("MountainClouds", waist_transforms, cloud_mesh, cloud_material, false)
+
+
+# ============================================================================
+# 晨光光柱：招摇林 / 草甸上方的体积光聚光（Forward+ volumetric fog 可见光柱）
+# ============================================================================
+
+func _build_sun_shafts() -> void:
+	var shafts := [
+		["SunShaftForestA", Vector3(-90.0, 41.0, -101.0), Vector3(-82.2, 21.2, -85.5), 13.0, 3.4, 4.0],
+		["SunShaftForestB", Vector3(-77.0, 38.0, -92.0), Vector3(-80.4, 21.0, -78.5), 11.0, 2.4, 3.4],
+		["SunShaftMeadow", Vector3(36.0, 40.0, 66.0), Vector3(28.0, 9.0, 54.0), 16.0, 2.2, 2.8],
+	]
+	for sh in shafts:
+		var light := SpotLight3D.new()
+		light.name = String(sh[0])
+		light.light_color = Color(1.0, 0.86, 0.62)
+		light.light_energy = float(sh[4])
+		light.light_volumetric_fog_energy = float(sh[5])
+		light.light_specular = 0.2
+		light.spot_range = 54.0
+		light.spot_angle = float(sh[3])
+		light.spot_angle_attenuation = 0.9
+		light.spot_attenuation = 1.1
+		light.shadow_enabled = true
+		light.shadow_bias = 0.05
+		light.shadow_normal_bias = 1.5
+		add_child(light)
+		light.global_position = sh[1]
+		light.look_at(sh[2], Vector3.UP)
+
+	# 显式斜向光带卡片（加法混合，模拟穿过林冠的晨光光柱）
+	var beam_specs := [
+		["SunBeamForestA", Vector3(-89.0, 42.0, -100.0), Vector3(-82.0, 21.0, -85.0), 1.0, 4.6, 0.34],
+		["SunBeamForestB", Vector3(-76.0, 40.0, -91.0), Vector3(-79.8, 20.8, -77.5), 0.8, 3.2, 0.24],
+		["SunBeamForestC", Vector3(-95.0, 44.0, -108.0), Vector3(-87.0, 23.0, -94.0), 1.2, 4.2, 0.26],
+		["SunBeamMeadow", Vector3(34.0, 39.0, 64.0), Vector3(27.5, 9.2, 52.0), 1.0, 3.8, 0.20],
+	]
+	var beam_mat := ShaderMaterial.new()
+	beam_mat.shader = load("res://scripts/visuals/sunbeam.gdshader")
+	beam_mat.set_shader_parameter("noise_tex", ProceduralTextures.get_paper())
+	for bs in beam_specs:
+		var builder := LowPolyBuilder.new()
+		var top: Vector3 = bs[1]
+		var bottom: Vector3 = bs[2]
+		var w_top: float = float(bs[3])
+		var w_bot: float = float(bs[4])
+		var dir := (bottom - top).normalized()
+		var right_a := dir.cross(Vector3.UP)
+		if right_a.length_squared() < 0.0001:
+			right_a = Vector3(1.0, 0.0, 0.0)
+		right_a = right_a.normalized()
+		var right_b := dir.cross(right_a).normalized()
+		for right in [right_a, right_b]:
+			var r: Vector3 = right
+			var a0 := top - r * w_top * 0.5
+			var b0 := top + r * w_top * 0.5
+			var b1 := bottom + r * w_bot * 0.5
+			var a1 := bottom - r * w_bot * 0.5
+			builder.add_quad_uv(a0, b0, b1, a1,
+				Vector2(0.0, 0.0), Vector2(1.0, 0.0), Vector2(1.0, 1.0), Vector2(0.0, 1.0),
+				Color.WHITE, Color.WHITE, Color.WHITE, Color.WHITE, Vector3(0.0, 1.0, 0.0))
+		var mi := MeshInstance3D.new()
+		mi.name = String(bs[0])
+		mi.mesh = builder.commit()
+		var mat := beam_mat.duplicate() as ShaderMaterial
+		mat.set_shader_parameter("beam_color", Color(1.0, 0.86, 0.62, float(bs[5])))
+		mi.material_override = mat
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(mi)
+
+	# 光柱落点的暖色补光（照亮林间小路、蕨类与行者）
+	var patch_specs := [
+		["SunPatchForest", Vector3(-82.0, 23.2, -86.0), 1.9, 13.0],
+		["SunPatchForestB", Vector3(-79.6, 22.6, -78.0), 1.1, 9.0],
+		["SunPatchMeadow", Vector3(27.5, 11.0, 52.0), 1.4, 12.0],
+	]
+	for ps in patch_specs:
+		var patch := OmniLight3D.new()
+		patch.name = String(ps[0])
+		patch.position = ps[1]
+		patch.light_color = Color(1.0, 0.86, 0.64)
+		patch.light_energy = float(ps[2])
+		patch.omni_range = float(ps[3])
+		patch.omni_attenuation = 1.3
+		patch.shadow_enabled = false
+		add_child(patch)
 
 
 func _add_mist_plane(node_name: String, center: Vector3, size: Vector2, density: float, tint: Color, noise_scale: float, speed: float, threshold: float, sharpness: float, fade_start: float) -> void:
@@ -1423,6 +1752,10 @@ func _place_player() -> void:
 		return
 	_player.global_position = _spawn_position + Vector3(0.0, 0.2, 0.0)
 	_player.velocity = Vector3.ZERO
+
+
+func _get_rock_material() -> ShaderMaterial:
+	return RockMaterial.get_material()
 
 
 func _get_prop_material() -> StandardMaterial3D:

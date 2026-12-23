@@ -24,9 +24,12 @@ static func get_material() -> StandardMaterial3D:
 ## 按类型取材质：可砍桂树使用叶卡植被 Shader（alpha 叶卡），其余资源沿用顶点色材质。
 static func get_material_for(type_id: String) -> Material:
 	if type_id == "gui_tree":
-		return FoliageVisuals.get_foliage_material()
+		return FoliageVisuals.get_forest_material()
 	if type_id == "ramie" or type_id == "zhuyu":
 		return FoliageVisuals.get_grass_material(0.045)
+	if type_id == "stone" or type_id == "flint" or type_id == "copper":
+		# 石块 / 燧石 / 铜矿露头统一套 rock_moss 贴图（世界空间三平面采样）
+		return RockMaterial.get_material()
 	return get_material()
 
 
@@ -34,6 +37,41 @@ static func get_mesh(type_id: String) -> ArrayMesh:
 	if not _mesh_cache.has(type_id):
 		_mesh_cache[type_id] = _build_mesh(type_id)
 	return _mesh_cache[type_id] as ArrayMesh
+
+
+## 铜矿露头的发光矿脉 / 晶簇（独立 Mesh，配合 GlowMaterial 自发光 + glow）。
+static func get_copper_glow_mesh() -> ArrayMesh:
+	if not _mesh_cache.has("copper_glow"):
+		_mesh_cache["copper_glow"] = _build_copper_glow()
+	return _mesh_cache["copper_glow"] as ArrayMesh
+
+
+static func _build_copper_glow() -> ArrayMesh:
+	var b := LowPolyBuilder.new()
+	var vein := Color(0.24, 0.86, 1.0)
+	var vein_soft := Color(0.42, 0.92, 1.0)
+	# 贴着矿石表面的青蓝矿脉（细长自发光条）
+	b.add_box(Vector3(0.12, 0.93, -0.78), Vector3(1.15, 0.09, 0.07), vein, 0.38)
+	b.add_box(Vector3(-0.48, 0.72, -0.72), Vector3(0.62, 0.075, 0.07), vein_soft, -0.52)
+	b.add_box(Vector3(0.55, 0.80, -0.72), Vector3(0.07, 0.72, 0.075), vein, 0.18)
+	b.add_box(Vector3(0.97, 0.95, 0.15), Vector3(0.075, 0.86, 0.07), vein_soft, -0.2)
+	b.add_box(Vector3(-0.98, 0.80, 0.15), Vector3(0.075, 0.7, 0.07), vein, 0.3)
+	b.add_box(Vector3(0.05, 1.42, -0.42), Vector3(0.85, 0.075, 0.07), vein_soft, 0.15)
+	# 石缝晶簇（青蓝晶柱）
+	var crystals := [
+		[Vector3(0.35, 1.18, -0.25), 0.085, 0.52, 0.3],
+		[Vector3(-0.28, 1.05, -0.15), 0.07, 0.42, 1.0],
+		[Vector3(0.72, 1.10, 0.35), 0.075, 0.46, 0.6],
+		[Vector3(-0.62, 0.92, 0.38), 0.065, 0.38, 1.4],
+		[Vector3(0.0, 0.60, -0.85), 0.065, 0.34, 0.8],
+	]
+	for c in crystals:
+		var cp: Vector3 = c[0]
+		var cr: float = c[1]
+		var ch: float = c[2]
+		b.add_prism(cp, cr, cr * 0.32, ch, 5, vein if int(float(c[3]) * 10.0) % 2 == 0 else vein_soft, float(c[3]), true)
+	var mesh := b.commit()
+	return mesh
 
 
 static func _build_mesh(type_id: String) -> ArrayMesh:
@@ -58,13 +96,13 @@ static func _build_mesh(type_id: String) -> ArrayMesh:
 
 
 static func _build_stone(b: LowPolyBuilder) -> void:
-	var gray := Color(0.62, 0.64, 0.66)
-	var dark := Color(0.46, 0.49, 0.52)
-	var light := Color(0.76, 0.77, 0.76)
-	b.add_box(Vector3(0.0, 0.32, 0.0), Vector3(1.5, 0.9, 1.15), gray, 0.22)
-	b.add_box(Vector3(0.55, 0.22, 0.35), Vector3(0.75, 0.54, 0.65), dark, 0.75)
-	b.add_box(Vector3(-0.48, 0.18, 0.22), Vector3(0.6, 0.42, 0.5), light, -0.35)
-	b.add_box(Vector3(-0.05, 0.76, -0.1), Vector3(0.55, 0.32, 0.5), light, 0.5)
+	var gray := Color(0.52, 0.55, 0.55)
+	var dark := Color(0.38, 0.42, 0.42)
+	var light := Color(0.64, 0.66, 0.63)
+	b.add_ellipsoid(Vector3(0.0, 0.38, 0.0), Vector3(0.82, 0.46, 0.66), 5, 8, gray, dark)
+	b.add_ellipsoid(Vector3(0.56, 0.24, 0.34), Vector3(0.42, 0.28, 0.38), 4, 7, light, dark)
+	b.add_ellipsoid(Vector3(-0.48, 0.20, 0.22), Vector3(0.34, 0.22, 0.30), 4, 7, gray, dark)
+	b.add_ellipsoid(Vector3(-0.05, 0.70, -0.1), Vector3(0.34, 0.24, 0.30), 4, 7, light, gray)
 
 
 static func _build_ramie(b: LowPolyBuilder) -> void:
@@ -112,14 +150,13 @@ static func _build_flint(b: LowPolyBuilder) -> void:
 
 
 static func _build_copper(b: LowPolyBuilder) -> void:
-	var rock := Color(0.33, 0.35, 0.38)
-	var rock_light := Color(0.44, 0.46, 0.48)
-	var copper := Color(0.80, 0.45, 0.20)
-	var copper_light := Color(0.95, 0.62, 0.28)
-	b.add_box(Vector3(0.0, 0.55, 0.0), Vector3(1.9, 1.1, 1.5), rock, 0.25)
-	b.add_box(Vector3(0.5, 0.85, 0.25), Vector3(0.9, 0.8, 0.8), rock_light, 0.75)
-	b.add_box(Vector3(-0.35, 0.45, 0.55), Vector3(0.8, 0.6, 0.55), rock, -0.35)
-	b.add_box(Vector3(0.45, 1.02, 0.4), Vector3(0.42, 0.42, 0.36), copper, 0.4)
-	b.add_box(Vector3(-0.55, 0.78, 0.42), Vector3(0.36, 0.36, 0.34), copper_light, 0.9)
-	b.add_box(Vector3(0.05, 1.25, -0.25), Vector3(0.38, 0.3, 0.38), copper, 0.1)
-	b.add_box(Vector3(-0.2, 0.5, 0.72), Vector3(0.28, 0.32, 0.25), copper_light, 0.6)
+	# 苔石包裹的铜矿露头：几块圆润岩体 + 青蓝矿脉（矿脉在 GlowVeins 独立网格）
+	var rock := Color(0.34, 0.37, 0.39)
+	var rock_light := Color(0.45, 0.48, 0.47)
+	var rock_dark := Color(0.27, 0.30, 0.32)
+	b.add_prism(Vector3(0.0, 0.0, 0.0), 1.05, 0.84, 1.02, 7, rock, 0.25, true)
+	b.add_prism(Vector3(0.52, 0.0, 0.22), 0.72, 0.46, 1.34, 6, rock_light, 0.75, true)
+	b.add_prism(Vector3(-0.55, 0.0, 0.34), 0.64, 0.40, 0.94, 6, rock_dark, -0.35, true)
+	b.add_ellipsoid(Vector3(0.08, 1.22, -0.2), Vector3(0.62, 0.40, 0.55), 5, 8, rock_light, rock_dark)
+	b.add_prism(Vector3(0.38, 0.18, -0.58), 0.44, 0.25, 0.62, 5, rock, 0.6, true)
+	b.add_ellipsoid(Vector3(-0.48, 0.62, 0.28), Vector3(0.34, 0.30, 0.32), 4, 7, rock_light, rock_dark)

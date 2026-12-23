@@ -562,4 +562,11 @@ func build_material() -> ShaderMaterial:
 	var mat := ShaderMaterial.new()
 	mat.shader = load(TERRAIN_SHADER_PATH)
 	mat.set_shader_parameter("paper_tex", ProceduralTextures.get_paper())
+	var splat := TerrainSplat.get_textures(self)
+	mat.set_shader_parameter("splat_tex", splat["splat"])
+	mat.set_shader_parameter("path_tex", splat["path"])
+	mat.set_shader_parameter("grass_tex", AITextures.get_texture("grass_meadow"))
+	mat.set_shader_parameter("forest_tex", AITextures.get_texture("ground_forest"))
+	mat.set_shader_parameter("sand_tex", AITextures.get_texture("ground_sand"))
+	mat.set_shader_parameter("rock_tex", AITextures.get_texture("rock_moss"))
 	return mat

@@ -4,11 +4,11 @@ extends Node
 ## 青丘原采集系统：
 ## - 在青丘原地形上按固定种子生成 6 类资源点（共 240 个），不重生；
 ## - 监听 E 键在 2.5m 内采集最近的资源点（0.6 秒简单动作，徒手可采全部 7 种物资）；
-## - 采集产出直接进入 12 格背包 + 6 格快捷栏，并驱动 HUD 提示与飘字。
+## - 采集产出直接进入 12 格背包 + 8 格快捷栏，并驱动 HUD 提示与飘字。
 
 const INTERACT_RADIUS: float = 2.5
 const ACTION_DURATION: float = 0.6
-const HOTBAR_ACTIONS: int = 6
+const HOTBAR_ACTIONS: int = 8
 
 ## 出生点附近（石滩西北缘 / 草甸方向）固定资源，保证开局步行即可看到并采集
 ## 石块、葛麻与祝余；坐标 (X, Z) 与默认种子 20261223 对应。
