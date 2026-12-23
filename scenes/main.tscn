@@ -1,7 +1,9 @@
-[gd_scene load_steps=10 format=3]
+[gd_scene load_steps=12 format=3]
 
 [ext_resource type="PackedScene" path="res://scenes/player.tscn" id="1_player"]
 [ext_resource type="Script" path="res://scripts/terrain/qingqiu_terrain.gd" id="2_terrain"]
+[ext_resource type="Script" path="res://scripts/gathering/gathering_system.gd" id="3_gathering"]
+[ext_resource type="Script" path="res://scripts/inventory/inventory_ui.gd" id="4_inventory_ui"]
 
 [sub_resource type="Environment" id="Environment_main"]
 background_mode = 1
@@ -84,4 +86,10 @@ theme_override_colors/font_color = Color(1, 1, 1, 1)
 theme_override_colors/font_outline_color = Color(0, 0, 0, 0.8)
 theme_override_constants/outline_size = 4
 theme_override_font_sizes/font_size = 18
-text = "WASD: Move    Mouse: Camera    Esc: Free cursor"
+text = "WASD: Move    Mouse: Camera    E: Gather    1-6: Hotbar    Esc: Free cursor"
+
+[node name="InventoryUI" type="CanvasLayer" parent="."]
+script = ExtResource("4_inventory_ui")
+
+[node name="Gathering" type="Node" parent="."]
+script = ExtResource("3_gathering")

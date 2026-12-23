@@ -4,9 +4,9 @@
 
 ## 查看最新版本
 
-当前最新版本为 **v0.1.2-build1**，版本交付说明（版本号、改了什么、怎么打开/运行、运行截图、已知限制与 Windows 可执行包获取方式）见 [docs/releases/v0.1.2-build1.md](docs/releases/v0.1.2-build1.md)。
+当前最新版本为 **v0.1.5-build1**（青丘原采集与背包基础）。玩法、物品、资源点清单与验证截图见 [docs/gathering.md](docs/gathering.md)。
 
-- 群成员：打开上面的交付说明，按「怎么打开/运行」操作即可。
+- 群成员：按下方「运行方式」启动体验；版本交付说明由调度台在合并后补充。
 - 调度台：每次合并后按 [版本交付说明模板](docs/releases/README.md) 新增当前版本说明、更新本入口与版本索引，即可直接转群。
 
 ## 协作方式
@@ -37,6 +37,8 @@
 
 - `W` / `A` / `S` / `D`：相对相机朝向移动角色
 - 鼠标移动：转动第三人称视角
+- `E`：靠近资源点 2.5m 内采集（屏幕显示「按 E 采集 桂树」等提示，徒手可采全部 7 种物资）
+- `1`–`6`：切换快捷栏选中格
 - `Esc`：释放鼠标；鼠标左键：重新捕获鼠标
 
 ### 当前场景
@@ -51,6 +53,8 @@
 
 地形带 `ConcavePolygonShape3D` 碰撞与地图边界，出生点保证站在地面上；保留 1 个参照柱与 1 个参照箱、可移动角色（`scenes/player.tscn`，沿用 WASD + 鼠标第三人称相机）、方向光和提示文字。生成参数、种子与地标坐标见 [docs/terrain.md](docs/terrain.md)。
 
+青丘原上新增 240 个可采集资源点（招摇林：50 棵可砍桂树 + 10 处铜矿露头；草甸 / 石滩：40 个石块、80 丛葛麻草丛、40 株祝余、20 处燧石），出生点附近有石块、葛麻与祝余可见可采；采集产出直接进入 12 格背包 + 6 格快捷栏，采空后资源点消失且不重生。合成 / 工具 / 建造后续单独开单，详见 [docs/gathering.md](docs/gathering.md)。
+
 ![出生点平视青丘山方向（青丘原低模地形原型）](docs/screenshots/terrain-spawn.png)
 
 ![高空俯瞰五地标（青丘原低模地形原型）](docs/screenshots/terrain-overview.png)
@@ -63,11 +67,18 @@
 - `scripts/player.gd`：角色移动与视角控制
 - `scripts/terrain/terrain_generator.gd`：青丘原高度函数、噪声、低模地形网格与碰撞面生成
 - `scripts/terrain/qingqiu_terrain.gd`：地形节点（碰撞、水面、瀑布、树木、祭坛、石块、边界与出生点）
+- `scripts/items/item_database.gd`：7 种物品定义（id、中文名、缩写、堆叠上限、占位色块）
+- `scripts/inventory/inventory.gd`：18 格背包 / 快捷栏数据与自动堆叠
+- `scripts/inventory/inventory_ui.gd`：快捷栏、背包、交互提示与入包飘字 HUD
+- `scripts/gathering/gathering_system.gd`、`gatherable.gd`、`resource_types.gd`、`resource_visuals.gd`、`low_poly_builder.gd`：资源点生成、采集交互、产出配置与低模占位模型
 - `docs/terrain.md`：地形生成参数、种子、五地标坐标与验证说明
+- `docs/gathering.md`：物品 / 资源点清单、坐标、数量、每次产出与验证截图
 - `export_presets.cfg`：Windows 桌面导出预设（单文件内嵌 PCK）
 - `scripts/export-windows.sh`：按当前 `VERSION` 导出 Windows 构建包的可复现脚本
 - `docs/releases/`：版本交付说明模板与各版本交付说明
 
 ### 当前范围
 
-垂直切片当前包含程序化青丘原低模地形原型（五地标区、碰撞、水面与占位物）与可操作角色；建造、采集、战斗、Boss、联机、生存数值与多 biome 后续单独开单，本阶段不使用外部美术/音频资源包。
+垂直切片当前包含程序化青丘原低模地形原型（五地标区、碰撞、水面与占位物）、可操作角色，以及徒手采集 7 种物资 + 12 格背包 / 6 格快捷栏基础；合成、工具、装备、建造、战斗、怪物、Boss、存档、联机、生存数值与多 biome 后续单独开单，本阶段不使用外部美术/音频资源包。
+
+![采集与背包 UI（快捷栏 + 背包显示 7 种物资）](docs/screenshots/gathering-inventory-all-items-v0.1.5.png)

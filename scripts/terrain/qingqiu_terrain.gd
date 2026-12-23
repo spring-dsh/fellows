@@ -13,6 +13,7 @@ var _prop_material: StandardMaterial3D
 var _water_material: StandardMaterial3D
 var _waterfall_material: StandardMaterial3D
 var _foam_material: StandardMaterial3D
+var _visual_tree_points: Array[Vector2] = []
 
 
 ## 低模平面着色网格构建器：逐面法线与顶点色。
@@ -316,6 +317,7 @@ func _build_forest() -> void:
 	var tree_mesh := _build_tree_mesh()
 	var rng := RandomNumberGenerator.new()
 	rng.seed = terrain_seed + 101
+	_visual_tree_points.clear()
 	var transforms: Array[Transform3D] = []
 	var target := 190
 	var attempts := 0
@@ -342,6 +344,7 @@ func _build_forest() -> void:
 		var s := rng.randf_range(0.9, 1.65)
 		var basis := Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(s, s * rng.randf_range(0.9, 1.15), s))
 		transforms.append(Transform3D(basis, Vector3(p.x, h - 0.15, p.y)))
+		_visual_tree_points.append(p)
 
 	var multimesh := MultiMesh.new()
 	multimesh.transform_format = MultiMesh.TRANSFORM_3D
@@ -368,6 +371,11 @@ func _build_tree_mesh() -> ArrayMesh:
 	builder.add_cone(Vector3(0.0, 3.4, 0.0), 2.0, 3.3, 6, green_mid, 0.45)
 	builder.add_cone(Vector3(0.0, 5.1, 0.0), 1.4, 3.0, 6, green_light, 0.9)
 	return builder.commit()
+
+
+## 供采集系统避让原有 190 棵视觉树（仅返回平面坐标 (X, Z)）。
+func get_visual_tree_points() -> Array[Vector2]:
+	return _visual_tree_points.duplicate()
 
 
 func _build_bounds() -> void:
