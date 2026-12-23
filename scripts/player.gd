@@ -6,6 +6,9 @@ extends CharacterBody3D
 @export var mouse_sensitivity: float = 0.0025
 @export var min_pitch_degrees: float = -70.0
 @export var max_pitch_degrees: float = 25.0
+## 生命值（HUD 生命条读取；当前版本没有伤害来源，保持满值，沿用原有逻辑即可）。
+@export var max_health: float = 120.0
+var health: float = 120.0
 
 @onready var camera_pivot: Node3D = $CameraPivot
 @onready var _visual: Node3D = get_node_or_null("Visual")

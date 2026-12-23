@@ -1,256 +1,264 @@
-# 青丘原低模水墨美术：v0.1.8 质感优化（程序化贴图 / 描边 / 后处理）
+# 风格验证版美术说明：v0.1.9（Forward+ / 贴图 / 密林英雄区 / 行者 / HUD）
 
-本轮（v0.1.8）针对「地形 4m 大三角色块、草像尖刺、树是纯锥、瀑布面片、人物方块、无纸本水墨质感」做**质感与细节**专项：把 v0.1.7 的低模水墨从「顶点色白模感」推进到「成品感」。
+本轮（v0.1.9-build1）是「风格验证版」：以公子给定的 4 张参考图（`ref1_forest` / `ref2_camp` / `ref3_volcanic` / `ref4_fox`，本机只读）为目标观感，验证写实向、细节密集、有氛围的 3D 生存游戏画面 + 参考图同款完整 HUD 能否实现。重点交付 **招摇林英雄区（清晨林间小路）+ 行者 + 参考图同款 HUD**，并把新体系（贴图 / 光照）套到现有五个地标区；不做全游戏重做，也不做建造 / 合成 / 工具 / 装备 / 战斗 / 怪物 / Boss / 存档 / 联机。
 
-仍然**不引入任何外部美术 / 音频资源包**；所有贴图在运行时由 GDScript 程序化生成（`ImageTexture`，尺寸均 ≤ 512×512），配合手写 Shader、屏幕空间后处理、重建网格 / 叶卡化植被。渲染器保持 **GL Compatibility**。
+- **渲染器**：GL Compatibility → **Forward+（Vulkan）**；Windows 导出沿用工程设置，同样走 Forward+（需支持 Vulkan 的显卡与驱动）。
+- **唯一外部素材**：甲方提供的 6 张 AI 生成贴图（`assets/textures/`，1024×1024，无版权问题）：`bark_conifer` / `ground_forest` / `rock_moss` / `leather_cloth` / `grass_meadow` / `ground_sand`。其余贴图（植被图集、云 / 雾 / 纸纹 / 水 / 瀑布 / 粒子、HUD 图标）仍为运行时程序化生成或 `_draw()` 绘制，未引入其它现成资源包。
+- **不变项**：seed `20261223`、五地标中心、出生点 X/Z、水面高度 3.0、240 资源点位置与采集数值、190 视觉树 + 50 桂树位置与数量、碰撞胶囊（0.4 / 1.8）与第三人称相机（0.4 / 1.8 / FOV 70）全部逐点保持。
 
 ## 文件与入口
 
 | 文件 | 作用 |
 | --- | --- |
-| `scripts/visuals/procedural_textures.gd`（新） | 运行时程序化贴图：512×256 植被图集（阔叶 / 松针 / 竹叶 / 草叶 / 蕨叶 / 高草 / 阔叶B / 草叶B，4×2 个 128×128 象限）、柔边云团 128×128、径向雾片 128×128、粒子柔边 64×64、纸纹 256×256；全部缓存复用 |
-| `scripts/visuals/terrain.gdshader`（新） | 地形材质：顶点色 + 世界空间多尺度 fbm 水墨斑驳 / 青绿-黄绿-赭黄设色晕染 + 纸纹颗粒 + 顶点 AO |
-| `scripts/visuals/foliage.gdshader`、`grass_wind.gdshader` | 植被材质：叶卡图集（alpha scissor）+ 顶点色 alpha 标记（实体 / 卡片）+ 实例明暗冷暖微差 + 轻风摆动 |
-| `scripts/visuals/cloud.gdshader`（新） | 柔边云团卡片：径向云团贴图 + 顶点色顶亮底蓝灰渐变 + 半透明不写深度 |
-| `scripts/visuals/distant_mountain.gdshader`（新） | 远山剪影：按距离 / 高度融入天际线雾色，压低切面明暗差（青蓝渐变 + 纸纹） |
-| `scripts/visuals/water.gdshader` | 潭面：流动噪声法线 / 高光 + 菲涅尔色变 + 由地形高度烘焙的岸边泡沫 / 水深 mask + 浅青→深青 |
-| `scripts/visuals/waterfall.gdshader` | 瀑布水帘：沿 Y 轴流动的成缕水束（三层差速）+ 曲线水帘几何 |
-| `scripts/visuals/mist.gdshader` | 雾片：世界坐标 fbm 流动云絮 × 程序化径向柔边贴图 |
-| `scripts/visuals/character.gdshader`（新） | 行者：布料 / 皮革细噪声 + 纸纹 + 掠射边缘墨线 + 暖色轮廓光 |
-| `scripts/visuals/postfx.gdshader`、`postfx.gd`（新） | 屏幕空间后处理：青绿偏冷 / 高光偏暖调色、轻微纸纹、暗角、可选墨线边缘（放在 CanvasLayer(-1)，只作用于 3D 场景，不叠加 HUD） |
-| `scripts/terrain/terrain_generator.gd` | 加密渲染 / 碰撞网格（2.048m、250×250 格、125000 三角）、平滑法线、逐顶点色与顶点 AO；旧 4m 高度网格仅用于布局判定，保证资源 / 树位置不变 |
-| `scripts/terrain/qingqiu_terrain.gd` | 水潭 mask 烘焙、三层曲线瀑布 + 水花 / 水雾粒子、柔边云团（72 + 52）、8 层雾片径向柔边、远山雾化材质、物体贴地改用加密表面高度 |
-| `scripts/visuals/foliage_visuals.gd` | 树冠 / 竹 / 巨树 / 蕨 / 灌木 / 草 / 芦苇全部改叶卡；云团改柔边卡片；树保留 4 种、桂树保持金黄 |
-| `scripts/visuals/player_visual.gd` | 行者圆润化重建：椭球头 / 手 / 肩 / 靴、16 边编织斗笠、布料网格披风、缝线与铆钉 |
-| `scripts/gathering/low_poly_builder.gd` | 增加 UV 数组、带 UV 的三角 / 四边面与拟光滑法线椭球构建 |
-| `scripts/gathering/resource_visuals.gd`、`gatherable.gd`、`gathering_system.gd` | 可砍桂树复用叶卡 Shader 与叶卡网格；葛麻 / 祝余改草叶 / 阔叶卡片；资源点 Y 贴合加密地形表面（X/Z 不变） |
-| `scenes/main.tscn` | 新增 `PostFX` 节点；天空地平线 / 雾色略偏青；其余灯光、相机、碰撞、玩家场景参数不变 |
-| `VERSION` | `v0.1.8-build1` |
+| `project.godot` | 渲染器切换 `forward_plus`，MSAA 4x + FXAA + Debanding，4096 阴影贴图、体积雾 volume 128；新增 `hotbar_7/8` 与 `toggle_backpack`（Tab）输入 |
+| `scenes/main.tscn` | Forward+ Environment（ACES / SSAO / glow / 体积雾 / 距离雾 / 色彩调整）；晨光太阳（4 级 PSSM、体积光能量）；HUD 顶部提示改为居中细字 |
+| `assets/textures/*.jpg`（新） | 6 张甲方 AI 贴图（唯一外部素材） |
+| `scripts/visuals/ai_textures.gd`（新） | 6 张贴图缓存加载（缺失时返回 null） |
+| `scripts/visuals/terrain.gdshader` | 地形：4 张 AI 地表贴图按世界空间权重混合（草甸 / 林下 / 沙地 / 苔石）+ 招摇林土路（`ground_forest`）+ 顶点色亮度校正 + 顶点 AO + 轻量纸纹 |
+| `scripts/terrain/terrain_splat.gd`（新） | 烘焙 512×512 splat（R 林 / G 草甸 / B 石滩 / A 山岩）与土路遮罩；`PATH_POINTS`（避让 190 树与 240 资源点）与 `near_path()` |
+| `scripts/visuals/rock.gdshader`、`rock_material.gd`（新） | 苔石三平面采样 `rock_moss`（崖壁 / 石滩 / 潭边 / 路边岩 / 铜矿露头 / 可采石块 / 燧石） |
+| `scripts/visuals/glow.gdshader`、`glow_material.gd`（新） | 青蓝 HDR 自发光矿脉 / 晶簇 + 呼吸闪烁（配合 Forward+ glow） |
+| `scripts/visuals/sunbeam.gdshader`（新） | 加法混合斜向光柱卡片（边缘柔化 / 尘埃条带 / 缓慢漂移） |
+| `scripts/visuals/foliage.gdshader`、`foliage_visuals.gd` | 新增 `bark_tex` 树皮柱面采样 + 苔藓混色（林间树专用材质）；高大针叶树（10.6m 基础 ×1.45–2.25 → 15–25m）；蘑菇丛 / 垂挂藤蔓网格；调暗叶色 |
+| `scripts/terrain/qingqiu_terrain.gd` | 190 树全部加高（针叶 15–25m，其它 11–19m 左右）；林下蕨 / 灌木 / 草加密；蘑菇 / 藤蔓；土路苔石；英雄区铜矿露头（发光矿脉 + 2 点光）；3 盏体积光 SpotLight + 4 张光柱卡 + 3 处暖色落点补光；岩石改苔石材质；巨树 / 桂树用树皮材质 |
+| `scripts/gathering/resource_visuals.gd`、`gatherable.gd` | 石块 / 燧石 / 铜矿改苔石材质与圆润岩体；10 处铜矿露头加 `GlowVeins`（发光矿脉 / 晶簇）与 `GlowLight` 点光 |
+| `scripts/visuals/player_visual.gd`、`character.gdshader` | 行者重做：连帽斗篷、分层皮甲与斜挎绑带、背后长剑、右后腰小竹篓、木矛；`leather_cloth` 局部三平面采样；保留动画枢轴与动作 |
+| `scripts/inventory/inventory.gd`、`inventory_ui.gd`（重写） | 8 格快捷栏 + 12 格背包（20 格）；HUD 合并为单个 CanvasLayer：等级 / 坐标 / 圆形小地图 / 四条状态 / 8 格快捷栏 / 目标 / Tab 背包 / 提示 / 飘字 |
+| `scripts/ui/`（新） | `minimap.gdshader`、`minimap_baker.gd`（地形俯视底图 512×512 烘焙）、`hud_bars.gd`（四条状态）、`hud_icon.gd`（7 种物资程序化图标） |
+| `scripts/player.gd` | 新增满值 `health / max_health`（120）供 HUD 生命条读取；移动 / 相机逻辑不变 |
+| `scripts/gathering/gathering_system.gd` | `HOTBAR_ACTIONS` 6 → 8（保留 1–6，新增 7/8） |
+| `docs/gathering.md`、`docs/terrain.md`、`README.md`、`VERSION` | 同步 8 快捷栏 / Tab 背包 / Forward+ 说明；`VERSION` = `v0.1.9-build1` |
 
-## 1. 程序化贴图（无外部资源包）
+## 1. 渲染器与光照
 
-全部由 `ProceduralTextures` 在启动时生成并静态缓存，首次生成实测约 **529 ms**（含 mipmap），后续复用：
+- **Forward+ / Vulkan**：`rendering_method = "forward_plus"`（含 mobile）；`--rendering-method forward_plus --rendering-driver vulkan` 验证通过（Xvfb + Mesa llvmpipe / Vulkan 1.4）。Windows 导出使用同一工程渲染器，需 Vulkan 显卡驱动。
+- **Environment**：ACES tonemap（曝光 0.90，white 6.0）、**SSAO**（radius 2.4 / intensity 2.6 / power 1.8，光照影响 0.35）、**Glow**（阈值 1.15，levels 2–5，intensity 0.55，additive）、**体积雾**（density 0.005、anisotropy 0.62、length 70、ambient inject 0.15，带时间重投影）、距离雾（density 0.0008，太阳散射 0.22）、色彩调整（亮度 0.98 / 对比 1.10 / 饱和 1.03）。
+- **抗锯齿**：4x MSAA + FXAA + Debanding（TAA 关闭以避免软渲染拖影与性能开销）。
+- **太阳**：`DirectionalLight3D rotation (-30, -52, 0)`，暖晨光 `(1.0, 0.88, 0.72)`、能量 1.15、`light_volumetric_fog_energy 1.4`，4 级 PSSM 4096 阴影（split 0.12 / 0.28 / 0.55，混合分割，最远 240m，shadow opacity 0.82）。
+- **晨光光柱 / 光柱层次**：
+  - 3 盏 `SpotLight3D`（`SunShaftForestA/B`、`SunShaftMeadow`，带阴影，`light_volumetric_fog_energy` 2.8–4.0）参与体积雾散射；
+  - 4 张显式加法混合光带卡片（`SunBeamForestA/B/C`、`SunBeamMeadow`，`sunbeam.gdshader`：UV 边缘柔化、顶部强 / 底部散、尘埃条带漂移），保证在密林里也能读到斜向光柱；
+  - 3 处暖色 `OmniLight3D` 落点补光（`SunPatchForest` / `SunPatchForestB` / `SunPatchMeadow`，无阴影）照亮小路、蕨类、铜矿露头与行者。
+- 保留原有 `ForestMistLow/High` 等 8 层雾面与 72 + 52 个柔边云团，并保留 `PostFX`（纸纹降低强度，仍在 3D 与 HUD 之间）。
 
-| 贴图 | 尺寸 | 内容 |
+## 2. 贴图来源与使用
+
+| AI 贴图（1024×1024） | 使用位置 | 说明 |
 | --- | --- | --- |
-| 植被图集 `atlas` | 512×256（4×2 象限，每格 128×128） | 阔叶簇、松针扇面、竹叶、细密草叶、蕨叶羽片、高草、阔叶 B、草叶 B；白色系叶面 + 叶脉 / 明暗，供顶点色染色 |
-| 云团 `cloud` | 128×128 | 多高斯团 + fbm 不规则云絮，径向柔边 alpha |
-| 雾片 `mist` | 128×128 | 径向渐变 + 轻微不规则边缘 alpha |
-| 粒子 `particle` | 64×64 | 径向柔边水雾 / 水花点 |
-| 纸纹 `paper` | 256×256 | 纸浆云斑 + 中尺度颗粒 + 细纤维，供地形 / 远山 / 行者 / 后处理采样 |
+| `bark_conifer.jpg`（针叶树皮 + 苔藓） | 190 棵视觉树 / 巨树 / 50 棵可砍桂树的树干与枝干 | `foliage.gdshader` 按柱面展开（atan2）镜像采样 + 顶点色着色 + 程序化苔藓斑块；树皮材质 `bark_strength 0.88` |
+| `ground_forest.jpg`（松针 / 落叶 / 土 / 苔） | 招摇林地面 + 林间土路 | 地形 splat 的森林权重 + 路径遮罩（中心压暗、边缘碎叶过渡），土路额外压暖偏湿 |
+| `rock_moss.jpg`（苔石） | 瀑布崖体、石滩岩、潭边岩、土路旁苔石、铜矿露头、可采石块 / 燧石 / 铜矿 | `rock.gdshader` 世界空间三平面采样，按顶点色亮度校正明度，保留岩石 / 苔藓色调 |
+| `leather_cloth.jpg`（缝线皮革 / 布料） | 行者全身皮革 / 布料 | `character.gdshader` 局部空间三平面镜像采样：暖色皮革区域直接贴图着色，冷色布料保留亮度细节；叠加原有布料细噪声 / 编织纹 |
+| `grass_meadow.jpg`（草甸草） | 草甸 / 出生点附近 / 林下 / 山脚地面 | 地形 splat 的草甸权重；石滩 / 水边仍按权重混沙地 |
+| `ground_sand.jpg`（沙地） | 石滩 / 浅滩 / 水边 | 地形 splat 的石滩权重 |
 
-## 2. 地形质感
+- 非无缝贴图统一用**镜像平铺**（`abs(fract(uv*0.5)*2-1)`）隐藏接缝；地形 splat 为 1m/px（512×512 覆盖 512m），路径遮罩单独 512×512。
+- 程序化贴图继续保留：512×256 植被图集（阔叶 / 松针 / 竹叶 / 草叶 / 蕨叶 / 高草 / 阔叶 B / 草叶 B）、柔边云团 128×128、径向雾片、粒子柔边、纸纹 256×256；全部 ≤512。
 
-### 网格加密与平滑着色
+## 3. 地形与招摇林英雄区
 
-- **渲染 / 碰撞网格**：2.048m 间距、250×250 格、251×251 共享顶点，**125,000 三角（≤ 13 万预算）**；`ConcavePolygonShape3D` 碰撞面与渲染网格一致（125,000 面）。
-- **平滑法线 + 逐顶点色**：不再逐三角面独立顶点 / 逐面随机明暗，轮廓更顺滑，消除了 4m 大三角色块；海量顶点色按高度 / 坡度 / 区域混色。
-- **顶点 AO**：按 4m 邻域平均高度计算凹地 / 沟壑遮蔽并叠加坡度遮蔽，存入顶点色 alpha（`0.52–1.06`），地形 Shader 写入 `AO` / `AO_LIGHT_AFFECT`，山脚、谷地、崖壁更暗更有体积。
-- **布局确定性保留**：旧 4m 高度网格 `heights` / `ground_height()` 仍用于 240 资源点与 190 视觉树 / 50 桂树 / 草丛 / 花的落点判定，X/Z 位置与 v0.1.7 逐点一致；最终物体的 Y 改用 `surface_height()` 贴合新表面（最大贴地误差 < 0.01m）。出生点 Y 与碰撞均使用新表面。
+### 3.1 土路
 
-### 地形 Shader（`terrain.gdshader`）
+- `TerrainSplat.PATH_POINTS` 为一条 13 控制点折线，自招摇林南缘 `(-110,-127)` 蜿蜒到 `(-74,-69)`，穿过英雄区 `(-82.2,-85.3) → (-80.8,-82) → (-79.8,-78)`；路径中心距最近视觉树干约 2.0m、距最近资源点约 2.2m（验证见第 7 节），不会穿过树干或资源点。
+- 土路遮罩烘焙为 512×512（1m/px）：半宽约 1.55m，叠加低频噪声做出不规则踩踏边，两端 6m 渐隐；地形 Shader 用 `ground_forest` 贴图压暖偏湿混入，中心略暗、边缘保留碎叶。
+- 草 / 蕨 / 灌木 / 蘑菇 / 路边岩的布置会避让路径（`TerrainSplat.near_path`），保证路面干净。
 
-- 顶点色仍承载青绿山水色板：草甸石绿→黄绿→赭黄、林下深绿 / 透光绿、山体青蓝→雪白、崖壁赭石岩层条带、石滩浅赭 / 亮沙、水边浅沙→浅青→深青水底。
-- Shader 叠三层世界空间噪声：大尺度 fbm 设色晕染（青绿 ↔ 黄绿）、中尺度黄绿 / 赭黄斑块与墨晕暗斑、高频纸纹颗粒（三种尺度采样 `paper_tex`）；避免出现纯色三角面。
-- 粗糙度 0.98、高光关闭，去塑料感。
+### 3.2 高大针叶林与林冠
 
-## 3. 植被质感
+- 76 棵针叶树（`ForestTrees`，MultiMesh）改为新网格：基础高约 10.6m，9 边锥形树干（底部 0.54m 收至 0.05m，`bark_conifer` 树皮）+ 8 层松针叶卡（每层 4 张交叉卡 + 深色核心）+ 4 根下部枯枝；场景按 1.45–2.25 纵向缩放 → **实测 16.0–25.1m**（平均约 20m），X/Z 位置逐点不变。
+- 其余 3 种树形（阔叶团簇 / 伞盖古木 / 虬枝老松，共 114 棵）纵向放大到 1.55–2.55 倍（约 11–19m），同样使用树皮材质，共同形成林冠遮蔽与雾化层次；50 棵金黄可砍桂树位置 / 数量与采集数值不变（树皮材质同步）。
+- 叶色调暗为深墨绿（5 级），避免阳光直射下泛黄荧光；风摆保留（树高更大的叶卡摆动仍按高度归一）。
 
-### 树（190 棵，位置 / 数量不变）
+### 3.3 林下密铺
 
-树冠全部改为**十字交叉叶卡 + 深色团簇核心**（叶卡使用程序化图集 + alpha scissor）：
-
-| 节点 | 形态 | 数量 | 单棵三角（v0.1.8） |
+| 节点 | 数量（v0.1.8 → v0.1.9） | 单实例三角 | 合计三角 |
 | --- | --- | --- | --- |
-| `ForestTrees` | 针叶树：6–7 层松针叶卡 + 深色小核心 | 76 | 154 |
-| `ForestTreesClusters` | 阔叶团簇：7 个叶卡团簇 + 团簇核心 | 38 | 176 |
-| `ForestTreesUmbrella` | 伞盖古木：高干 + 6 层平展 / 竖直叶卡 | 38 | 208 |
-| `ForestTreesPines` | 虬枝老松：弯干 + 6 组平顶松针叶卡 | 38 | 234 |
-| `GiantTreeA/B` | 巨树：板根 / 侧枝 + 11 组巨型叶卡团簇 | 2 | — |
-| 可砍桂树 | 金黄叶卡 + 深色核心 + 橙红桂果（椭球果） | 50 | 740 |
+| `ForestFerns` 蕨类 | 620 → **1,750** | 18 | 31,500 |
+| `ForestShrubs` 灌木 | 310 → **570**（林下 520 + 草甸 50） | 86 | 49,020 |
+| `ForestGrass` 林下草 | 5,500 → **9,000** | 6 | 54,000 |
+| `ForestMushrooms` 蘑菇丛（新） | **300**（4 朵/丛，程序化实体几何） | 112 | 33,600 |
+| `ForestVines` 垂挂藤蔓（新） | **227**（0–2 条/树，细茎 + 叶卡） | 60 | 13,620 |
+| `BambooGrove` 竹海 | 168（不变） | 278 | 46,704 |
+| `MeadowGrass` / `MeadowGrassNear` | 15,500 / 8,500（不变） | 6 | 144,000 |
+| 小花 4 色 | 480（不变） | 28 | 13,440 |
 
-- 树叶色板保持降饱和青绿 / 墨绿，叶卡在 Shader 中叠实例明暗 / 冷暖微差与轻微风摆。
-- 保留 4 种树形分配（`idx % 5`）与 190 个实例 X/Z 位置；50 棵桂树仍一眼金黄可区分。
+### 3.4 路边岩石与铜矿露头
 
-### 草（叶卡化 + 加密）
+- `ForestPathRocks`：沿土路两侧 34 处苔石（合并网格 1,407 三角，`rock_moss` 材质），含主石 + 伴石 + 碎石。
+- **英雄区路旁铜矿露头** `HeroCopperOutcrop`（位于 `(-78.35, -83.85)`，距土路约 3.2m，在英雄区视角右侧）：5 组圆润苔石叠块 + 2 块小岩（`rock_moss`）+ 青蓝发光矿脉折线（6 条贴面光带）+ 6 根晶柱（`GlowMaterial.get_cyan()` / `glow.gdshader`：HDR 自发光 + 呼吸闪烁）+ 2 盏青蓝 `OmniLight3D`（能量 0.45 / 0.22，无阴影）+ 1 盏专属青色点光；岩石本体保持苔石色，主要靠矿脉 / 晶体发光与 glow 泛光。
+- 10 处可采铜矿露头（`Gatherable`）全部升级为圆润苔石岩体 + `GlowVeins` 发光矿脉 / 晶簇网格 + `GlowLight` 青蓝点光（能量 0.55，range 5m），采集逻辑 / 位置 / 4 次 ×4 产出不变。
+- 瀑布崖体 / 石滩岩 / 潭边岩全部换 `rock_moss` 苔石材质；峰顶祭坛与漂木仍用原顶点色材质。
 
-- 草丛改为 **3 张交叉草叶卡片**（程序化草叶贴图，18–26 根细叶一簇，更细 / 更矮 / 更密），替代原几何尖刺：
-  - `MeadowGrass` 15,500 簇（草甸）
-  - `MeadowGrassNear` 8,500 簇（出生点 38m 半径内近景黄绿草）
-  - `ForestGrass` 5,500 簇（林下深绿草）
-  - 合计 **29,500 簇**，每簇 6 三角（草地三角 177,000），单簇宽 0.74–0.86m、高 0.36–0.43m。
-- 草色提高明度并保持根深梢浅渐变；`grass_wind.gdshader` 按世界位置摆风、实例冷暖微差与随高度偏暖。
-- 保留 480 株小花（4 色各 120，`WildflowersWhite/Yellow/Blue/Cinnabar`），几何花朵保持实体（顶点色 alpha=0）。
+### 3.5 其他地标对齐新体系
 
-### 竹 / 蕨 / 灌木 / 水边
+- 地表四张 AI 贴图按世界权重覆盖全部五地标区：草甸 `grass_meadow`、石滩 `ground_sand`、林下 `ground_forest`、青丘山与陡坡 `rock_moss`；顶点色仍保留五地标色板区分并用于贴图明度校正。
+- 出生点 / 草甸 / 飞瀑潭 / 青丘山共享新光照（ACES / SSAO / glow / 体积雾 / 暖晨光）、苔石与更密的植被层次；草甸加了 1 处光柱与落点补光。
 
-- `BambooGrove` 168 丛：竹竿 5 边 + 竹节 + 顶部 / 中段竹叶卡片（278 三角 / 丛）。
-- `ForestFerns` 620 丛：7 片蕨叶羽片卡片围成莲座（18 三角 / 丛），替代几何条片。
-- `ForestShrubs` 310 丛：低矮团簇核心 + 阔叶卡片 + 秋叶点缀（86 三角 / 丛）。
-- `PondReeds` 190 丛：细茎 + 蒲棒 + 3 张高草卡片（74 三角 / 丛）。
-- 资源点：葛麻改高挑草叶卡片（52 三角）、祝余改低矮叶卡草丛 + 淡金花穗（230 三角），不再出现荧光尖锥；石块 / 燧石 / 铜矿仍为低模石块模型。
+## 4. 行者
 
-## 4. 水与瀑布
+- **形体**（18 个网格部件，约 **4,882 三角**，v0.1.8 为 4,265）：
+  - 加入**连帽斗篷**：兜帽布壳（头顶 / 后脑 / 两侧护耳 / 额前帽檐 / 兜帽尖 + 皮革帽缘包边）、肩头披肩 + 两节披风（从肩到膝上，盖住后背，破损下摆），保留 `CapePivot1/2` 两节摆动；
+  - **分层皮甲**：胸甲 / 腹甲 / 背甲 + 圆角胸片 + 甲片边缘 + 缝线 + 金属铆钉；肩甲双层叠片 + 金属扣；腰带 + 金属扣 + 腰侧皮囊 + 玉佩 + 朱砂腰带；胸背斜挎皮带（前后交叉）；
+  - **背后长剑**（`SwordMesh`）：斜跨后腰到右肩，含深色皮革剑鞘、金属鞘口 / 鞘尾、两道皮箍、护手、缠皮剑柄、圆头、固定皮带；木矛保留并保留矛缨（原有采集动画用）；
+  - 原编织斗笠替换为兜帽，竹篓缩小成右后腰小竹篓行囊（保留 `BasketMesh` 节点名与竹编细节、葫芦水壶、卷布）；
+  - 色调改为深苔绿斗篷 + 棕皮革 + 暗色布衣，皮革 / 布料整体提亮，保证林下与背光面仍可读。
+- **材质**（`character.gdshader`）：`leather_cloth` 局部三平面镜像采样（暖色皮革直接贴图着色，冷色布料保留亮度细节）+ 布料细噪声 / 编织纹 + 纸纹颗粒 + 轻微掠射暗边；**移除内置 RIM 与自发光轮廓**（Forward+ 下会让低模背面 / 掠射面整片泛白，已实测并修复）。
+- **动画**：节点式动画全部保留并适配新部件：待机呼吸、走路膝盖弯曲 / 重心起伏、跑步节奏、采集俯身、披风两节 / 腰带垂布 / 矛缨 / 兜帽挂饰摆动；`player.gd` 的移动 / 相机 / 碰撞逻辑未改（仅新增 `health / max_health`）。
 
-### 水潭（`water.gdshader`）
+## 5. HUD（参考图风格，合并为单层）
 
-- 128×128 水面 mask（`_build_water_mask`，按地形表面高度烘焙）：R = 紧贴水线的岸边泡沫带，G = 水深；由水面 Shader 采样。
-- 流动噪声法线（三层 fbm 高度场差分生成法线并写回 `NORMAL`）+ 亮纹 / 方向高光 + 菲涅尔色变（掠射角偏向天空色并提高不透明度）。
-- 浅青 `(0.22,0.47,0.46)` → 深青 `(0.05,0.22,0.29)`；岸边淡白泡沫随流动噪声出现；不做镜面反射 / 折射；水面高度仍为 `WATER_LEVEL = 3.0`。
+`InventoryUI` 仍是 `scenes/main.tscn` 中唯一的 HUD CanvasLayer（原背包 / 快捷栏 UI 重写为新 HUD，不再叠两层；顶部操作提示改为屏幕顶部居中细字）：
 
-### 瀑布
+| 区域 | 内容 |
+| --- | --- |
+| 左上 `PlayerPanel` | `行者` + `Lv.1` + 分隔线 + 实时 `坐标: X, Z`（每帧读取 `Player.global_position`） |
+| 右上 `MinimapWrap` | 168×168 圆形小地图：`minimap_baker.gd` 用地形加密高度 + splat + 路径权重 + 190 个树点烘焙 512×512 俯视底图；`minimap.gdshader` 以玩家为中心裁剪（zoom 0.20，北朝上）、边缘压暗、双层圆环 + 四向刻度 + 指针随 `player.rotation.y` 旋转；顶部 `N` 标 |
+| 左下 `StatusPanel` | `HudBars` 四条：生命 / 体力 / 饥饿 / 水分，程序化图标 + 半透明底槽 + 彩色填充 + 数值文本；**生命读取 `Player.health / max_health`（120/120）**，体力 / 饥饿 / 水分静态占位 95/100、80/100、70/100 |
+| 底部居中 `HotbarPanel` | **8 格快捷栏**：程序化 `_draw()` 图标（桂木 / 桂果 / 石头 / 葛麻 / 祝余 / 燧石 / 铜矿石）、数量（`×N`）、按键数字 1–8；选中格金色描边；`1`–`8` 键切换（保留 `1`–`6`，新增 7/8） |
+| 右下 `ObjectivesPanel` | `目标` + `◆ 探索 招摇林` + `◆ 收集 桂木 ×5`（静态占位）+ 键位提示 `Tab 背包 · 1–8 切换` |
+| 背包 `BackpackPanel` | 4×3 共 12 格，默认隐藏，**`Tab` 开关**；图标 + 名称缩写 + 数量；超出 8 格快捷栏的堆叠进入背包；满格提示「背包已满」保留 |
+| 提示 / 飘字 | 底部居中交互提示胶囊（`按 E 采集 …` / `采集中…`）+ 采集入包飘字（如 `+桂木 ×1`） |
 
-- 水帘改为**三层曲线水帘**：`WaterfallBack`（半宽 2.35m、12 段、慢速暗色）、`Waterfall` 主帘（3.05m、12 段）、`WaterfallFront` 前层亮帘（1.75m、12 段、差速），X 方向中段按 `sin(t·π)` 鼓出，不再是大三角透明面片。
-- `waterfall.gdshader` 叠三组不同尺度流动条纹 + 正弦水束 + 底部白化 + 顶部入水口提亮；白沫平面 `WaterfallFoam` 继续环形扩散。
-- 新增 **CPUParticles3D**：`WaterfallSpray`（96 粒水花，向上喷溅 + 重力回落，程序化柔边贴图）、`WaterfallMistParticles`（38 粒缓慢升腾水雾）；保留 `WaterfallMist` 雾面。
+- 样式：半透明深色底（`rgba(0.035,0.05,0.045,0.58–0.78)`）+ 1px 暖金细描边 + 7px 圆角，系统 CJK 字体（Noto Sans CJK SC / 微软雅黑 / 苹方等）；不遮画面中心。
+- 背包数据：`HOTBAR_SIZE = 8`、`BACKPACK_SIZE = 12`（共 20 格，原 18 格）；同种物品自动堆叠上限 50 不变；`1`–`8` 均高亮选中。
+- 小地图为静态俯视烘焙（玩家指针 / 朝向实时更新），不显示动态资源点标记。
 
-## 5. 云与雾
+## 6. 性能数据
 
-- **柔边云团卡片**（`cloud.gdshader` + 程序化云团 alpha 贴图）：每个云团 3 张竖直交叉卡 + 1 张水平卡（8 三角），不再是低模双锥团块：
-  - `CloudSea` 72 个：外围云海（半径 300–560m，双层，y 4–35m，尺寸 16–28 倍）；
-  - `MountainClouds` 52 个：青丘山腰 4 层云带（半径 28–86m，y 31–53m，尺寸 13–23 倍）。
-- **8 层半透明雾面**：`MountainMistLow/Mid/High`、`ForestMistLow/High`、`PondMistLow/High`、`WaterfallMist`；Shader 用 3 层 fbm 流动云絮 × 程序化径向柔边贴图，山腰雾密度提升到 0.40–0.56，边缘柔和不糊屏。
-- **远山剪影**（`distant_mountain.gdshader`）：3 圈低模远山（约 3,336 三角）保持 3 层纵深与雪顶，切面明暗差压低 62% 并转成青蓝剪影，按相机距离 + 山脚高度混入天际线雾色（`haze_low` 青灰 → `haze_high` 青蓝），不再像一排灰色晶体。
-- 天空 / 环境雾色略偏青绿：地平线 `(0.70,0.82,0.84)`、雾色 `(0.66,0.79,0.84)`。
+测试环境：Linux，Godot **4.8-stable**，**Forward+ / Vulkan（Mesa llvmpipe 软件渲染，Vulkan 1.4.318）**，Xvfb，**非真实显卡**；1280×720 与 1920×1080（Xvfb :98）各跑一次 `metrics_style_proof.gd`。
 
-## 6. 人物质感（行者）
-
-- **几何重建**：17 个 `MeshInstance3D`、**4,265 三角**（v0.1.7 约 1,591）：
-  - 头部 / 下颌 / 鼻 / 耳 / 手 / 肩 / 靴面 / 果实用 `LowPolyBuilder.add_ellipsoid` 平滑椭球，圆润不再方块；
-  - 躯干与四肢改 8 边左右收分圆柱；胸甲前片压扁椭球圆角 + 浅色甲片边缘 + 缝线短线 + 竹色铆钉；肩甲圆润肩头 + 双层叠片 + 缝线；
-  - 斗笠改 **16 边宽檐 + 三段编织锥面**（竹青 / 竹黄逐段交错，形成编织格纹）+ 三道竹箍 + 16 条放射帽骨 + 顶结朱砂饰；
-  - 披风 / 腰带垂布改带布褶起伏的细分布料网格（逐顶点渐变 + 波浪褶皱）；竹篓 / 葫芦 / 矛杆等提边数。
-- **风格化 Shader**（`character.gdshader`）：局部空间布料 / 皮革细噪声 + 编织细纹、纸纹颗粒、掠射边缘墨线（暗化轮廓）、暖色轮廓光（`RIM` + 菲涅尔微自发光）。
-- 节点层级与动画枢轴不变，原有动作全部保留：待机呼吸、走路膝盖弯曲 / 重心起伏、跑步、采集俯身、披风 / 腰带 / 矛缨 / 帽缨摆动。
-
-## 7. 后处理（`PostFX`）
-
-`scenes/main.tscn` 新增 `PostFX`（`CanvasLayer layer = -1`，位于 3D 场景之上、HUD 之下；`ColorRect` 全屏 + `postfx.gdshader`）：
-
-- **调色**：阴影偏冷青、高光偏暖，轻微降饱和、对比 +2%、亮度 +3.5%；
-- **纸纹**：两层 `paper_tex` 叠乘（强度 ±5.5%），并带极轻高光暖色；
-- **暗角**：柔和径向压暗 14%；
-- **墨线边缘**：屏幕空间亮度梯度（±1.4 texel），中高亮轮廓适度压暗 14%，只压亮部轮廓；
-- 屏幕读取通过 `hint_screen_texture`，GL Compatibility 可用；不叠加到 HUD（HUD 仍清晰）。
-
-## 8. 性能数据
-
-测试环境：Linux，Godot 4.8-stable 标准版，GL Compatibility，Xvfb + Mesa llvmpipe 软件 OpenGL（`--disable-vsync`），1280×720；**非真实显卡**。
-
-### 生成耗时与贴图
+### 启动与烘焙耗时（1280×720，软件渲染环境）
 
 | 项目 | 实测 |
 | --- | --- |
-| 地形生成器初始化（4m 布局网格 129×129 + 2.048m 渲染网格 251×251，纯高度） | ≈ 138 ms |
-| 地形渲染网格构建（63,001 顶点平滑法线 / 顶点色 / AO + 索引） | ≈ 318 ms |
-| 地形碰撞面构建（125,000 面） | ≈ 31 ms |
-| 程序化贴图首次生成（图集 + 云 + 雾 + 纸纹，含 mipmap，一次缓存） | ≈ 529 ms |
-| 主场景构建（`add_child(main)`，含地形 / 碰撞 / 远山 / 云雾 / 植被 / 祭坛 / 瀑布 / 角色 / 240 资源 / 后处理） | ≈ 1,178 ms（软件渲染环境，含贴图首次生成） |
+| 地形生成器初始化（129² 布局 + 251² 加密高度） | ≈ 171 ms |
+| 地形渲染网格构建（63,001 顶点平滑法线 / 顶点色 / AO + 索引） | ≈ 433 ms |
+| 程序化 + 地形贴图首次烘焙（植被图集 + splat + 路径遮罩） | ≈ 1,130 ms |
+| 主场景构建（`add_child(main)`，含地形 / 碰撞 / 远山 / 云雾 / 植被 / 露头 / 光柱 / 角色 / 240 资源 / HUD / 小地图烘焙） | ≈ 2,924 ms |
 
-### 场景三角与实例
+> 小地图 512×512 俯视底图在 HUD `_ready` 中额外烘焙一次（262k 次 `surface_height` 采样 + 图像合成，未单独计时，包含在主场景构建时间内）。软渲染下首帧着色器编译另需数十秒。
+
+### 场景三角与实例（`metrics_style_proof.gd`，1280×720）
 
 | 项目 | 实例数 | 单实例三角 | 合计三角 |
 | --- | --- | --- | --- |
-| 地形 `TerrainMesh`（2.048m 平滑网格） | 1 | 125,000 | 125,000 |
-| 针叶树 `ForestTrees` | 76 | 154 | 11,704 |
+| 地形 `TerrainMesh` | 1 | 125,000 | 125,000 |
+| 针叶树 `ForestTrees`（新网格） | 76 | 200 | 15,200 |
 | 阔叶树 `ForestTreesClusters` | 38 | 176 | 6,688 |
 | 伞盖古木 `ForestTreesUmbrella` | 38 | 208 | 7,904 |
 | 虬枝老松 `ForestTreesPines` | 38 | 234 | 8,892 |
-| 可砍桂树（50 棵，含叶卡 / 果实） | 50 | 740 | 37,000 |
-| 竹海 `BambooGrove`（叶卡） | 168 | 278 | 46,704 |
-| 林下蕨类 `ForestFerns`（蕨叶卡） | 620 | 18 | 11,160 |
-| 灌木 `ForestShrubs`（团簇 + 阔叶卡） | 310 | 86 | 26,660 |
-| 草甸草丛 `MeadowGrass`（草叶卡） | 15,500 | 6 | 93,000 |
-| 近景草丛 `MeadowGrassNear`（草叶卡） | 8,500 | 6 | 51,000 |
-| 林下草丛 `ForestGrass`（草叶卡） | 5,500 | 6 | 33,000 |
-| 小花 4 个 MultiMesh | 480 | 28 | 13,440 |
-| 芦苇 `PondReeds`（含草卡） | 190 | 74 | 14,060 |
-| 柔边云团 `CloudSea` / `MountainClouds` | 72 / 52 | 8 | 576 / 416 |
+| 可砍桂树 | 50 | — | ≈ 37,000（与 v0.1.8 同网格） |
+| 竹海 `BambooGrove` | 168 | 278 | 46,704 |
+| 蕨类 `ForestFerns` | 1,750 | 18 | 31,500 |
+| 灌木 `ForestShrubs` | 570 | 86 | 49,020 |
+| 林下草 `ForestGrass` | 9,000 | 6 | 54,000 |
+| 蘑菇 `ForestMushrooms` | 300 | 112 | 33,600 |
+| 藤蔓 `ForestVines` | 227 | 60 | 13,620 |
+| 草甸 / 近景草 `MeadowGrass` / `Near` | 15,500 / 8,500 | 6 | 93,000 / 51,000 |
+| 小花 4 色 | 480 | 28 | 13,440 |
+| 芦苇 `PondReeds` | 190 | 74 | 14,060 |
+| 路边苔石 `ForestPathRocks` | 1 | 1,407 | 1,407 |
 | 远山 `DistantMountains` | 1 | 3,336 | 3,336 |
-| 行者（17 个网格部件） | 17 | — | 4,265 |
-| 其余资源点 / 岩石 / 漂木 / 祭坛 / 雾面等 | — | — | 其余 |
+| 柔边云团 `CloudSea` / `MountainClouds` | 72 / 52 | 8 | 576 / 416 |
+| 行者（18 个网格部件） | 18 | — | 4,882 |
+| 其余（露头 / 岩石 / 祭坛 / 资源点 / 铜矿发光网格等） | — | — | 其余 |
 
-主要可计数内容合计约 **51.5 万三角**（`metrics.gd` 遍历全部 MeshInstance3D 与 MultiMesh 估算 **519,851 三角 / 301 个网格实例**，含 240 资源点、祭坛、岩石、参照物等）。地形本身 **125,000 三角**（≤ 13 万预算）。MultiMesh 节点共 18 个（树 4、竹 1、蕨 1、灌木 1、草 3、花 4、芦苇 1、卵石 1、云 2）。
+**`metrics_style_proof.gd` 统计：约 647,825 三角 / 319 个网格实例**（含 240 资源点、铜矿发光网格、祭坛、岩石、参照物与 4,882 三角行者）；地形本身 **125,000 三角**（≤ 13 万预算）。场景计数：190 棵树 / 33,000 丛草 / 480 朵花 / 240 个资源点。
 
-运行时渲染统计（1280×720）：**draw calls 411、primitives 1,153,436（含阴影通道与全部场景物体）、objects 517**。相比 v0.1.7（407 / 576,036 / 513）：draw calls 基本持平，primitive 增加主要来自加密地形（+9.2 万）、草叶卡加密（+约 9 万）与叶卡树冠 / 桂树。
+### 渲染统计与软件渲染帧率
 
-### 帧率
+| 分辨率 | draw calls | primitives | objects | 平均帧率（llvmpipe） | 平均帧时 |
+| --- | --- | --- | --- | --- | --- |
+| 1280×720 | **280** | **1,704,504** | 742 | **≈ 1.41 fps** | ≈ 707 ms |
+| 1920×1080 | **280** | **1,704,504** | 742 | **≈ 1.05 fps** | ≈ 949 ms |
 
-| 项目 | 实测 |
-| --- | --- |
-| 1280×720 llvmpipe 软件渲染平均帧率 | ≈ 4.9 fps（约 204 ms/帧） |
-| 1080p 真实中端显卡 60fps | **未在本环境实测**（本机无硬件 GPU，见已知限制） |
+- 与 v0.1.8 GL Compatibility（1280×720：draw calls 411 / primitives 1,153,436 / 4.9 fps）相比：三角增加约 12.8 万（林下加密、蘑菇 / 藤蔓、高树），draw calls 因 Forward+ 批处理下降，但 **Forward+ 的 SSAO / glow / 体积雾 / 4x MSAA / 3 盏阴影聚光在软件渲染下代价很高**，所以 llvmpipe 帧率明显低于 GL Compatibility；软件渲染帧率只做记录，不代表真实显卡。
+- **1080p 真实中端显卡 60fps 未在本环境实测**（无硬件 GPU）：本机仅有 llvmpipe 软渲染。场景约 64.8 万三角、1280×720 下 280 draw calls / 170 万 primitives（含阴影与多 pass 统计）；真机 60fps 目标需验收方在 Vulkan 独显 / 中端显卡上确认。若性能吃紧可优先降草 / 蕨密度、关闭体积雾或减少阴影聚光 / 降到 MSAA 2x。
 
-结论：GL Compatibility、贴图 ≤512、单一地形网格 12.5 万三角（≤13 万），场景约 52 万三角、411 draw calls，草 / 树 / 竹 / 蕨 / 灌木 / 花 / 芦苇 / 卵石 / 云全部 MultiMesh 实例化。软件渲染帧率低于 v0.1.7（约 6.3fps），主要来自加密地形与更密的草叶卡；中端显卡 1080p 目标 60fps 需验收方在真实 GPU 上确认。
+## 7. 不变项与兼容性验证
 
-## 9. 不变项与兼容性验证
+自动化校验脚本 `verify_style_proof.gd` 在 **Xvfb + Forward+（Vulkan / llvmpipe）** 下运行，**144 项全部通过**（0 失败）；另做 `--headless --path . --import` 与 `--headless --path . --quit-after 5` 无脚本 / 资源错误。
 
-已通过自动化校验 **110 项全部通过**（`verify.gd`，Xvfb + GL Compatibility 渲染运行）：
-
-- **场景 / 手感不变**：碰撞胶囊半径 0.4 / 高 1.8 / 偏移 (0,0.9,0)，第三人称相机 `CameraPivot (0,1.4,0)`、`Camera3D (0,0.6,5)` / 旋转 `(-0.20944,0,0)` / FOV 70 全部保持；WASD 位移 > 2m；走路腿摆 / 膝盖弯曲 / 摆臂 / 待机呼吸 / 采集俯身 / 披风摆动均正常；鼠标 `apply_look` 正常。
-- **地形不变量**：seed `20261223`、水面高度 3.0、五地标中心 X/Z、出生点 X/Z (100,110)、青丘山平台 80.0m 不变；地形 125,000 三角（平滑法线、63,001 顶点、375,000 索引、顶点 AO alpha 0.52–1.06）；碰撞面 125,000。
-- **布局逐点不变**：240 个资源点（桂树 50 / 铜矿 10 / 石块 40 / 葛麻 80 / 祝余 40 / 燧石 20）、190 个视觉树点与 v0.1.7 基准布局（`v017_layout.json`）**X/Z 逐点一致**；全部资源按 `surface_height` 贴地（最大误差 < 0.01m）、无低于水面；190 棵树 Y 贴合加密表面（最大误差 < 0.02m）。
-- **功能**：`E` 键采集石块入包 ×3；1–6 快捷栏切换全部正常；瀑布相隔 14 帧截图平均像素差 > 0.004（水帘 / 粒子持续流动）。
-- **新美术节点**：植被 / 草 / 花 / 树 / 竹 / 蕨 / 灌木 / 芦苇 / 2 巨树计数正确；程序化图集 512×256、云 / 雾 / 纸纹均 ≤512；水潭 Shader 持有 mask 贴图；瀑布 Back / 主帘 / Front / 白沫 / 雾面 + 2 个 CPUParticles3D 齐全；云团 72 / 52 使用云 Shader；8 层雾片均持径向柔边贴图；远山使用雾化 Shader；PostFX 与纸纹贴图生效；行者使用风格化 Shader 且 4,265 三角；渲染器保持 `gl_compatibility`。
-- **导入 / 运行**：`godot --headless --path . --import` 退出码 0、无脚本 / 资源 / Shader 错误；`godot --headless --path . --quit-after 30` 退出码 0。
+- **渲染与光照**：项目渲染器 `forward_plus`、运行时 `forward_plus` + `vulkan`；MSAA 4x / FXAA / Debanding；ACES / SSAO / glow / 体积雾 / 距离雾开启；太阳 4 级 PSSM 阴影 + 体积光能量；3 盏体积光 SpotLight / 4 张光柱卡 / 3 处落点补光；6 张 AI 贴图均 1024×1024 加载；地形 Shader 绑定 splat / path / 4 张地表贴图。
+- **不变项**：seed `20261223`、水面高度 3.0、五地标中心、出生点 X/Z (100,110) 且落在加密表面；地形 125,000 三角 / 碰撞 125,000 面；碰撞胶囊 0.4 / 1.8 / 偏移 (0,0.9,0)；相机 pivot (0,1.4,0)、相机 (0,0.6,5)、旋转 (-0.20944,0,0)、FOV 70。
+- **布局逐点对比 v0.1.8**：240 个资源点（类型 / X / Z / 采集次数 / 每次与最终产出 / 物品 / 额外产出）与 190 个视觉树点 **逐点完全一致**；50 桂树 + 10 铜矿等数量一致（对比文件由 v0.1.8 `e17e065` 独立 worktree 导出）。土路距最近树 2.0m+、距最近资源 2.2m+。
+- **招摇林美术**：76 棵针叶树实测高度 16.0–25.1m（均值约 20m）；蕨 1,750 / 灌木 570 / 林下草 9,000 / 蘑菇 300 / 藤蔓 227；竹海 168 / 小花 480 / 巨树 2；树 / 巨树 / 桂树使用 `bark_conifer` 材质；苔石节点（崖体 / 石滩 / 潭边 / 路边 / 露头）使用 `rock_moss` 材质；`HeroCopperOutcrop` + 发光矿脉 + 2 点光存在，10 处可采铜矿均有 `GlowVeins` + `GlowLight`；路径遮罩在英雄区有值。
+- **行者**：`HeadMesh`（兜帽）、`SwordMesh`（长剑）、`SpearMesh`、`BasketMesh`、`CapePivot1/2`、`SashPivot` 存在；`character.gdshader` 已绑定 `leather_cloth` 且 `leather_strength 0.45`；4,882 三角；走路摆腿、采集俯身动画生效。
+- **HUD / 功能**：HUD 节点（等级坐标 / 小地图 / 四条状态 / 8 格快捷栏 / 目标 / 背包 / 提示）齐全；小地图 512×512 烘焙 + Shader map_tex 绑定；生命条与 `Player.health` 同步（120/120），其余静态 95/80/70；`1`–`8` 选格、`Tab` 开关背包、`E` 采集石块入包 ×3（快捷栏 0 号格显示图标 + `×3`）、7 种物资图标、交互提示、入包飘字、选中高亮均通过；`WASD` 位移 > 1.5m、鼠标视角正常。
+- **版本 / 文档**：`VERSION` = `v0.1.9-build1`；`docs/art.md`、`README.md` 已更新。
 
 ### 验证命令
 
 ```bash
 godot --headless --path . --import
-godot --headless --path . --quit-after 30
-godot --path .        # 窗口运行主场景
+godot --headless --path . --quit-after 5
+godot --path .        # 窗口运行主场景（需 Vulkan / Forward+）
 ```
 
-带渲染校验（本环境）：`Xvfb :99 -screen 0 1280x720x24` + `DISPLAY=:99 LIBGL_ALWAYS_SOFTWARE=1 godot --path . --rendering-driver opengl3 --audio-driver Dummy -s <verify.gd>`。
+本环境带渲染验证（Xvfb + Vulkan/llvmpipe）：
 
-## 10. Before / After 同机位截图
+```bash
+export LD_LIBRARY_PATH=/tmp/xvfb/root/usr/lib/x86_64-linux-gnu
+export VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.json
+DISPLAY=:99 godot --path . --rendering-method forward_plus --rendering-driver vulkan \
+  --audio-driver Dummy --resolution 1280x720 -s verify_style_proof.gd
+```
 
-Before 为 **v0.1.7（`ff734f3`，独立 worktree）**，After 为 **v0.1.8-build1 当前分支**，同一捕获脚本（`capture.gd`）在相同场景、相同机位 / 同一相机参数、相同 HUD 初始状态（空背包、隐藏交互提示）下捕获，1280×720，GL Compatibility + Mesa llvmpipe。玩家位置由 `ground_height`（Before）/ `surface_height`（After）落地，X/Z 与朝向完全相同；自由相机位置 / 视角为绝对相同值。
+## 8. Before / After 同机位截图
 
-| 场景 | Before（v0.1.7） | After（v0.1.8-build1） |
+- **Before**：v0.1.8（`e17e065`，独立 worktree，GL Compatibility + llvmpipe）；**After**：v0.1.9-build1 当前分支（Forward+ / Vulkan + llvmpipe）。
+- 同一捕获脚本（`capture_style_proof.gd`）同一机位 / 相机参数 / 玩家 X/Z 与朝向 / HUD 初始状态；1280×720。人物近景正面面向晨光、背面背对晨光；HUD 截图为英雄区机位 + 相同物资入包（before 为 6 格快捷栏 + 常显背包，after 为 8 格快捷栏 + Tab 背包）。
+- 文件位于 `docs/screenshots/art-before-<场景>-v0.1.8.png` 与 `art-after-<场景>-v0.1.9.png`。
+
+| 场景 | Before（v0.1.8） | After（v0.1.9-build1） |
 | --- | --- | --- |
-| 出生点视角 | `screenshots/art-before-spawn-v0.1.7.png` | `screenshots/art-after-spawn-v0.1.8.png` |
-| 人物近景（正面） | `screenshots/art-before-character-front-v0.1.7.png` | `screenshots/art-after-character-front-v0.1.8.png` |
-| 人物近景（背面） | `screenshots/art-before-character-back-v0.1.7.png` | `screenshots/art-after-character-back-v0.1.8.png` |
-| 草甸近景（看草） | `screenshots/art-before-meadow-v0.1.7.png` | `screenshots/art-after-meadow-v0.1.8.png` |
-| 招摇林（树 / 竹 / 桂树） | `screenshots/art-before-forest-v0.1.7.png` | `screenshots/art-after-forest-v0.1.8.png` |
-| 飞瀑潭（远眺瀑布 / 水色 / 芦苇） | `screenshots/art-before-pond-v0.1.7.png` | `screenshots/art-after-pond-v0.1.8.png` |
-| 瀑布近景帧 A | `screenshots/art-before-waterfall-a-v0.1.7.png` | `screenshots/art-after-waterfall-a-v0.1.8.png` |
-| 瀑布近景帧 B（与 A 相隔 20 帧） | `screenshots/art-before-waterfall-b-v0.1.7.png` | `screenshots/art-after-waterfall-b-v0.1.8.png` |
-| 青丘山远景（山体 / 雪线 / 远山） | `screenshots/art-before-mountain-v0.1.7.png` | `screenshots/art-after-mountain-v0.1.8.png` |
-| 云海视角（山腰云带 / 远山雾化） | `screenshots/art-before-cloud-sea-v0.1.7.png` | `screenshots/art-after-cloud-sea-v0.1.8.png` |
-| 高空俯瞰 | `screenshots/art-before-aerial-v0.1.7.png` | `screenshots/art-after-aerial-v0.1.8.png` |
-| 行走摆臂（姿态回归） | `screenshots/art-before-walk-v0.1.7.png` | `screenshots/art-after-walk-v0.1.8.png` |
-| 采集动作（姿态回归） | `screenshots/art-before-gather-v0.1.7.png` | `screenshots/art-after-gather-v0.1.8.png` |
+| 出生点视角 | `screenshots/art-before-spawn-v0.1.8.png` | `screenshots/art-after-spawn-v0.1.9.png` |
+| **招摇林英雄区（土路 + 发光矿 + 行者 + 光柱）** | `screenshots/art-before-forest-hero-v0.1.8.png` | `screenshots/art-after-forest-hero-v0.1.9.png` |
+| 青丘草甸 | `screenshots/art-before-meadow-v0.1.8.png` | `screenshots/art-after-meadow-v0.1.9.png` |
+| 飞瀑潭 | `screenshots/art-before-pond-v0.1.8.png` | `screenshots/art-after-pond-v0.1.9.png` |
+| 青丘山远景 | `screenshots/art-before-mountain-v0.1.8.png` | `screenshots/art-after-mountain-v0.1.9.png` |
+| 行者近景（正面） | `screenshots/art-before-character-front-v0.1.8.png` | `screenshots/art-after-character-front-v0.1.9.png` |
+| 行者近景（背面） | `screenshots/art-before-character-back-v0.1.8.png` | `screenshots/art-after-character-back-v0.1.9.png` |
+| HUD 全图（含已采物资快捷栏） | `screenshots/art-before-hud-v0.1.8.png` | `screenshots/art-after-hud-v0.1.9.png` |
+| HUD 背包面板（Tab 开关，After 补充） | — | `screenshots/art-after-hud-backpack-v0.1.9.png` |
 
-![After 出生点视角（v0.1.8）](screenshots/art-after-spawn-v0.1.8.png)
+![Before 招摇林英雄区（v0.1.8：青绿低模 / 无土路 / 无发光露头 / 旧 HUD）](screenshots/art-before-forest-hero-v0.1.8.png)
 
-![After 草甸近景（草叶卡）](screenshots/art-after-meadow-v0.1.8.png)
+![After 招摇林英雄区（v0.1.9-build1：土路 + 高大针叶林 + 青蓝发光铜矿露头 + 晨光光柱 + 行者 + 新 HUD）](screenshots/art-after-forest-hero-v0.1.9.png)
 
-![After 招摇林（叶卡树冠 / 竹 / 桂树）](screenshots/art-after-forest-v0.1.8.png)
+![Before 出生点（v0.1.8）](screenshots/art-before-spawn-v0.1.8.png)
 
-![After 飞瀑潭（流动水色）](screenshots/art-after-pond-v0.1.8.png)
+![After 出生点（v0.1.9-build1：Forward+ 晨光 + 草甸贴图 + 新 HUD）](screenshots/art-after-spawn-v0.1.9.png)
 
-![After 瀑布近景（三层曲线水帘 + 粒子）](screenshots/art-after-waterfall-a-v0.1.8.png)
+![Before 行者近景正面（v0.1.8：编织斗笠 / 赭石衣）](screenshots/art-before-character-front-v0.1.8.png)
 
-![After 青丘山远景（云带 / 远山雾化）](screenshots/art-after-mountain-v0.1.8.png)
+![After 行者近景正面（v0.1.9-build1：连帽斗篷 / 分层皮甲 / 皮甲绑带 / 木矛）](screenshots/art-after-character-front-v0.1.9.png)
 
-![After 行者近景（正面：编织斗笠 / 皮甲缝线 / 圆润轮廓）](screenshots/art-after-character-front-v0.1.8.png)
+![Before 行者近景背面（v0.1.8）](screenshots/art-before-character-back-v0.1.8.png)
 
-![After 行者近景（背面：竹篓 / 披风布料）](screenshots/art-after-character-back-v0.1.8.png)
+![After 行者近景背面（v0.1.9-build1：斗篷 / 背后长剑 / 小竹篓 / 木矛）](screenshots/art-after-character-back-v0.1.9.png)
 
-![After 高空俯瞰](screenshots/art-after-aerial-v0.1.8.png)
+![Before HUD（v0.1.8：6 格快捷栏 + 常显背包）](screenshots/art-before-hud-v0.1.8.png)
 
-## 11. 已知限制
+![After HUD 全图（v0.1.9-build1：小地图 / 生命四条 / 8 格快捷栏图标 / 目标 / 提示）](screenshots/art-after-hud-v0.1.9.png)
 
-- **真实显卡 1080p 60fps 未实测**：本环境仅 llvmpipe 软件渲染（约 4.9fps），不能代表真实 GPU；场景约 52 万三角 / 411 draw calls，需验收方在中端显卡上确认 60fps。
-- 场景三角相比 v0.1.7 增加约 44%（地形 3.8 倍、草叶卡更密、桂树 740 三角 / 棵），无 LOD / 无分块；后续若性能吃紧可优先降草密度 / 桂树团簇。
-- 树 / 草 / 蕨 / 灌木为交叉叶卡 + alpha scissor，近看能看出卡片平面感；叶卡未做法线贴图或体积光。
-- 水面为流动噪声法线 + 菲涅尔色变 + 烘焙岸边泡沫 mask 的平面（无真实反射 / 折射）；瀑布为三层曲线滚动 Shader 面片 + 白沫平面 + CPUParticles3D 粒子，不是流体模拟；粒子在极低帧率下会跳帧。
-- 远山仍是低模剪影（切面已被雾化材质压低明暗差），未重建为更平滑的多段山脊。
-- 角色仍为节点式程序化动画（无骨骼蒙皮 / 布料物理）；轮廓墨线为 Shader 掠射暗化与屏幕空间边缘压暗，不是真正的描边几何 / 后处理描线管线。
-- 资源点石块 / 燧石 / 铜矿仍为简单低模石块（未做裂缝 / 矿脉贴图）；葛麻 / 祝余已叶卡化。
-- 雾面为水平半透明面片（`depth_draw_never`），极低视角或穿入时仍可能排序异常；云团为 2D 柔边交叉卡片，不是体积云。
-- 后处理屏幕纹理读取在 GL Compatibility 下可用，但会禁用部分渲染批处理；低端设备若帧率不足可单独关闭 `PostFX` 节点。
-- 240 个资源点仍各自是独立 `MeshInstance3D`（draw calls 主要来源之一）。
+![After HUD 背包面板（Tab 开关）](screenshots/art-after-hud-backpack-v0.1.9.png)
+
+![After 青丘草甸（v0.1.9-build1）](screenshots/art-after-meadow-v0.1.9.png)
+
+![After 飞瀑潭（v0.1.9-build1）](screenshots/art-after-pond-v0.1.9.png)
+
+![After 青丘山远景（v0.1.9-build1）](screenshots/art-after-mountain-v0.1.9.png)
+
+## 9. 已知限制
+
+- **真实显卡 1080p 60fps 未实测**：本环境只有 llvmpipe 软件渲染（Forward+ 1280×720 约 1.41 fps；1920×1080 见上表），不能代表真实 GPU；场景约 64.8 万三角、Forward+ 下 1280×720 约 280 draw calls / 170 万 primitives（含阴影 / 多 pass），需验收方在 Vulkan 显卡上确认 60fps。
+- **Forward+ 需要 Vulkan**：Windows 10/11 需支持 Vulkan 的显卡与驱动；仅支持 OpenGL 的旧机器 / 部分远程桌面环境无法启动或退回失败。导出预设沿用工程 Forward+ 设置，未针对低端设备提供 GL Compatibility 回退开关。
+- **软件渲染帧率低**：llvmpipe 下 Forward+ 的 SSAO / glow / 体积雾 / 4x MSAA / 3 盏阴影聚光开销显著；截图捕获在软渲染下约 1–2 分钟启动 + 每张数秒。可在低端设备降低 MSAA、关闭体积雾或减少阴影聚光。
+- **树 / 植被仍为交叉叶卡**：高大针叶树 15–25m 只有 76 棵；其余 3 种树形是拉高的阔叶 / 伞盖 / 老松叶卡树（约 11–19m），近看仍是卡片平面，无 LOD / 无体积树冠；蘑菇 / 藤蔓为程序化低模实体 / 卡片。
+- **贴图非严格无缝**：6 张 AI 贴图用镜像平铺 + 多尺度混合遮盖接缝，俯视或贴面近看仍可能察觉重复；地形 splat 为 1m/px，土路边缘靠噪声 + 插值柔化。
+- **铜矿露头**：发光矿脉 / 晶簇为程序化几何 + HDR 自发光 + 点光，并非 PBR 矿石；点光无阴影；10 处铜矿各带 1 盏点光 + 1 个发光网格，draw call 略增。
+- **水 / 瀑布**：水面仍为流动噪声法线 + 菲涅尔 + 烘焙岸边泡沫 mask 的平面（无真实反射 / 折射）；瀑布为三层曲线 Shader 面片 + 白沫 + 粒子，非流体模拟。
+- **行者仍为节点式程序化动画**：无骨骼蒙皮 / 布料物理；皮革贴图用局部三平面采样而非 UV 展开；背光面偏暗（已提亮但深色斗篷仍显暗）；长剑为背部装饰（不参与战斗），木矛保留用于采集姿态；竹篓缩小为右后腰小行囊。
+- **HUD**：小地图为静态俯视烘焙底图（仅玩家指针 / 朝向实时，无动态资源点 / 任务标记，不旋转地图）；等级 / 目标文字 / 体力 / 饥饿 / 水分是静态占位，生命条虽绑定 `Player.health` 但当前无伤害来源；背包仅 12 格 + 无拖拽 / 整理 / 使用；快捷栏为 8 格、按键 1–8（保留 1–6，新增 7/8）；移动端 / 触屏未适配。
+- **其他**：240 个资源点仍各自独立 `MeshInstance3D`；巨石 / 祭坛等保留低模结构（祭坛未换贴图）；远景仍为低模剪影；云团为柔边 2D 卡片。

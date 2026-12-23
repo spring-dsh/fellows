@@ -1,14 +1,14 @@
 class_name Inventory
 extends RefCounted
 
-## 背包数据：0–5 为快捷栏（1–6 键切换高亮），6–17 为背包（12 格）。
+## 背包数据：0–7 为快捷栏（1–8 键切换高亮），8–19 为背包（12 格）。
 ## 同种物品自动堆叠；仓库满时发出 inventory_full 提示，并保留未放入的数量。
 
 signal changed
 signal selection_changed(selected_index: int)
 signal inventory_full
 
-const HOTBAR_SIZE: int = 6
+const HOTBAR_SIZE: int = 8
 const BACKPACK_SIZE: int = 12
 const TOTAL_SIZE: int = HOTBAR_SIZE + BACKPACK_SIZE
 
@@ -29,7 +29,7 @@ func get_selected_hotbar() -> int:
 	return _selected_hotbar
 
 
-## 切换快捷栏选中格（0–5）。
+## 切换快捷栏选中格（0–7）。
 func select_hotbar(index: int) -> void:
 	if index < 0 or index >= HOTBAR_SIZE:
 		return

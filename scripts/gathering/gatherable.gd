@@ -44,6 +44,23 @@ func _ready() -> void:
 	else:
 		_visual.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(_visual)
+	if resource_type == "copper":
+		# 铜矿露头：青蓝发光矿脉 + 点光（自发光 + glow，参照风格验证版 ref1）
+		var glow := MeshInstance3D.new()
+		glow.name = "GlowVeins"
+		glow.mesh = ResourceVisuals.get_copper_glow_mesh()
+		glow.material_override = GlowMaterial.get_cyan()
+		glow.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(glow)
+		var light := OmniLight3D.new()
+		light.name = "GlowLight"
+		light.position = Vector3(0.0, 1.15, 0.0)
+		light.light_color = Color(0.30, 0.86, 1.0)
+		light.light_energy = 0.55
+		light.omni_range = 5.0
+		light.omni_attenuation = 1.5
+		light.shadow_enabled = false
+		add_child(light)
 
 
 func get_prompt_text() -> String:

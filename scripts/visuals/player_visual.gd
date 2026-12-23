@@ -1,30 +1,38 @@
 class_name PlayerVisual
 extends Node3D
 
-## 行者程序化低模形象：修长比例、编织斗笠、分层皮甲、护腕绑腿、竹篓、木矛与朱砂布巾/披风。
-## 节点式程序化动画：待机呼吸、走路/跑步膝盖弯曲与重心起伏、采集俯身、布条 / 披风 / 矛缨摆动。
-## 角色面朝 -Z（与 Godot 前向一致），相机在 +Z 后方看到竹篓与斗笠背面。
+## 行者程序化形象（风格验证版）：更写实的冒险者——连帽深苔绿斗篷、分层皮甲与斜挎绑带、
+## 护腕绑腿、右后腰小竹篓、木矛，以及背后斜挎长剑；皮革 / 布料采样 leather_cloth 贴图。
+## 节点式程序化动画：待机呼吸、走路/跑步膝盖弯曲与重心起伏、采集俯身、披风 / 布条 / 矛缨摆动。
+## 角色面朝 -Z（与 Godot 前向一致），相机在 +Z 后方看到斗篷、长剑与小竹篓。
 ## 碰撞胶囊与第三人称相机参数完全不变。
 
-const SKIN := Color(0.78, 0.58, 0.42)
-const SKIN_DARK := Color(0.62, 0.44, 0.30)
-const HAIR := Color(0.10, 0.09, 0.08)
-const CLOTH_OCHRE := Color(0.62, 0.40, 0.20)
-const CLOTH_OCHRE_DARK := Color(0.46, 0.28, 0.14)
-const LEATHER_DARK := Color(0.24, 0.17, 0.11)
-const LEATHER_MID := Color(0.36, 0.25, 0.15)
-const LEATHER_LIGHT := Color(0.52, 0.38, 0.22)
-const INDIGO := Color(0.13, 0.22, 0.31)
-const INDIGO_DARK := Color(0.09, 0.16, 0.24)
-const PANTS := Color(0.15, 0.26, 0.31)
-const BAMBOO := Color(0.86, 0.74, 0.45)
-const BAMBOO_LIGHT := Color(0.97, 0.86, 0.60)
-const BAMBOO_DARK := Color(0.50, 0.39, 0.21)
-const CINNABAR := Color(0.62, 0.20, 0.13)
-const CINNABAR_DARK := Color(0.45, 0.14, 0.10)
-const OCHRE_HEM := Color(0.64, 0.42, 0.21)
-const WOOD := Color(0.34, 0.24, 0.14)
-const BLADE := Color(0.58, 0.53, 0.41)
+const SKIN := Color(0.80, 0.60, 0.45)
+const SKIN_DARK := Color(0.61, 0.43, 0.30)
+const HAIR := Color(0.085, 0.07, 0.06)
+const CLOAK := Color(0.225, 0.265, 0.16)
+const CLOAK_DARK := Color(0.14, 0.17, 0.10)
+const CLOAK_LIGHT := Color(0.35, 0.39, 0.245)
+const LINEN := Color(0.46, 0.40, 0.29)
+const LINEN_DARK := Color(0.30, 0.27, 0.20)
+const CLOTH_OCHRE := Color(0.44, 0.39, 0.28)
+const CLOTH_OCHRE_DARK := Color(0.29, 0.26, 0.19)
+const LEATHER_DARK := Color(0.235, 0.165, 0.105)
+const LEATHER_MID := Color(0.44, 0.30, 0.17)
+const LEATHER_LIGHT := Color(0.65, 0.47, 0.27)
+const INDIGO := Color(0.22, 0.30, 0.23)
+const INDIGO_DARK := Color(0.14, 0.20, 0.155)
+const PANTS := Color(0.225, 0.245, 0.205)
+const BAMBOO := Color(0.76, 0.64, 0.42)
+const BAMBOO_LIGHT := Color(0.88, 0.77, 0.53)
+const BAMBOO_DARK := Color(0.48, 0.38, 0.22)
+const CINNABAR := Color(0.64, 0.21, 0.14)
+const CINNABAR_DARK := Color(0.45, 0.145, 0.10)
+const OCHRE_HEM := Color(0.60, 0.43, 0.25)
+const WOOD := Color(0.39, 0.27, 0.17)
+const BLADE := Color(0.72, 0.74, 0.72)
+const BLADE_DARK := Color(0.34, 0.36, 0.36)
+const BUCKLE := Color(0.66, 0.56, 0.33)
 const JADE := Color(0.42, 0.70, 0.60)
 
 var _material: ShaderMaterial
@@ -61,6 +69,10 @@ func _get_material() -> ShaderMaterial:
 		_material = ShaderMaterial.new()
 		_material.shader = load("res://scripts/visuals/character.gdshader")
 		_material.set_shader_parameter("paper_tex", ProceduralTextures.get_paper())
+		_material.set_shader_parameter("leather_tex", AITextures.get_texture("leather_cloth"))
+		_material.set_shader_parameter("leather_strength", 0.45)
+		_material.set_shader_parameter("edge_strength", 0.14)
+		_material.set_shader_parameter("rim_strength", 0.0)
 	return _material
 
 
@@ -89,6 +101,7 @@ func _build() -> void:
 
 	_build_torso_mesh()
 	_build_basket_mesh()
+	_build_sword()
 	_build_sash_and_cape()
 
 	_arm_l = _build_arm(-1.0)
@@ -181,50 +194,52 @@ func _build_arm(side: float) -> Node3D:
 
 func _build_torso_mesh() -> void:
 	var b := LowPolyBuilder.new()
-	# 下摆：8 边布袍 + 分片前襟 + 侧开衩
-	b.add_prism(Vector3(0.0, -0.16, 0.0), 0.212, 0.186, 0.31, 8, CLOTH_OCHRE_DARK, 0.2, false)
-	b.add_box(Vector3(-0.145, -0.065, -0.145), Vector3(0.15, 0.30, 0.045), CLOTH_OCHRE, -0.28)
-	b.add_box(Vector3(0.145, -0.065, -0.145), Vector3(0.15, 0.30, 0.045), CLOTH_OCHRE, 0.28)
-	b.add_box(Vector3(-0.195, -0.04, 0.06), Vector3(0.04, 0.28, 0.16), CLOTH_OCHRE_DARK, 0.0)
-	b.add_box(Vector3(0.195, -0.04, 0.06), Vector3(0.04, 0.28, 0.16), CLOTH_OCHRE_DARK, 0.0)
-	# 下摆布褶
+	# 下摆：深橄榄布袍 + 分片前襟 + 侧开衩
+	b.add_prism(Vector3(0.0, -0.16, 0.0), 0.212, 0.186, 0.31, 8, LINEN_DARK, 0.2, false)
+	b.add_box(Vector3(-0.145, -0.065, -0.145), Vector3(0.15, 0.30, 0.045), LINEN, -0.28)
+	b.add_box(Vector3(0.145, -0.065, -0.145), Vector3(0.15, 0.30, 0.045), LINEN, 0.28)
+	b.add_box(Vector3(-0.195, -0.04, 0.06), Vector3(0.04, 0.28, 0.16), LINEN_DARK, 0.0)
+	b.add_box(Vector3(0.195, -0.04, 0.06), Vector3(0.04, 0.28, 0.16), LINEN_DARK, 0.0)
 	for i in 5:
 		var a := -PI * 0.5 + (float(i) - 2.0) * 0.42
-		b.add_box(Vector3(cos(a) * 0.20, -0.06, sin(a) * 0.20), Vector3(0.035, 0.27, 0.03), CLOTH_OCHRE_DARK, -a)
+		b.add_box(Vector3(cos(a) * 0.20, -0.06, sin(a) * 0.20), Vector3(0.035, 0.27, 0.03), LINEN_DARK, -a)
 	# 上身布衣（8 边修长收腰）
 	b.add_prism(Vector3(0.0, 0.10, 0.0), 0.176, 0.212, 0.40, 8, CLOTH_OCHRE, 0.0, false)
-	# 交领衣襟（斜向布边）
-	b.add_box(Vector3(-0.055, 0.40, -0.170), Vector3(0.075, 0.26, 0.035), CLOTH_OCHRE_DARK, 0.0)
-	b.add_box(Vector3(0.055, 0.40, -0.175), Vector3(0.075, 0.26, 0.035), CLOTH_OCHRE_DARK, 0.0)
-	b.add_box(Vector3(0.0, 0.47, -0.185), Vector3(0.15, 0.035, 0.03), CLOTH_OCHRE, 0.0)
-	# 分层皮甲：三片胸甲（略贴合身体弧度的盒片）+ 浅色甲片边缘 + 缝线
+	# 交领衣襟（斜向皮边）
+	b.add_box(Vector3(-0.055, 0.40, -0.170), Vector3(0.075, 0.26, 0.035), LINEN_DARK, 0.0)
+	b.add_box(Vector3(0.055, 0.40, -0.175), Vector3(0.075, 0.26, 0.035), LINEN_DARK, 0.0)
+	b.add_box(Vector3(0.0, 0.47, -0.185), Vector3(0.15, 0.035, 0.03), LINEN_DARK, 0.0)
+	# 分层皮甲：胸甲 / 腹甲 / 背甲 + 浅色甲片边缘 + 缝线 + 铆钉
 	b.add_box(Vector3(0.0, 0.245, 0.0), Vector3(0.380, 0.105, 0.320), LEATHER_DARK, 0.0)
 	b.add_box(Vector3(0.0, 0.335, 0.0), Vector3(0.398, 0.095, 0.330), LEATHER_MID, 0.0)
 	b.add_box(Vector3(0.0, 0.418, 0.0), Vector3(0.368, 0.085, 0.315), LEATHER_DARK, 0.0)
-	# 胸甲前片圆角（椭球压扁）与甲片边缘
 	b.add_ellipsoid(Vector3(0.0, 0.335, -0.145), Vector3(0.165, 0.062, 0.045), 5, 10, LEATHER_MID, LEATHER_DARK)
+	b.add_ellipsoid(Vector3(0.0, 0.335, 0.145), Vector3(0.16, 0.06, 0.04), 5, 10, LEATHER_DARK, LEATHER_DARK)
 	b.add_box(Vector3(0.0, 0.287, -0.160), Vector3(0.26, 0.035, 0.035), LEATHER_LIGHT, 0.0)
 	b.add_box(Vector3(0.0, 0.382, -0.165), Vector3(0.24, 0.032, 0.035), LEATHER_LIGHT, 0.0)
-	# 皮甲缝线（浅色短线）+ 铆钉
 	for i in 5:
 		var sx := -0.10 + float(i) * 0.05
-		b.add_box(Vector3(sx, 0.246, -0.164), Vector3(0.028, 0.011, 0.014), BAMBOO_DARK, 0.0)
-		b.add_box(Vector3(sx, 0.416, -0.160), Vector3(0.028, 0.011, 0.014), BAMBOO_DARK, 0.0)
+		b.add_box(Vector3(sx, 0.246, -0.164), Vector3(0.028, 0.011, 0.014), BUCKLE, 0.0)
+		b.add_box(Vector3(sx, 0.416, -0.160), Vector3(0.028, 0.011, 0.014), BUCKLE, 0.0)
 	for sx in [-0.09, 0.0, 0.09]:
-		b.add_ellipsoid(Vector3(float(sx), 0.335, -0.184), Vector3(0.018, 0.018, 0.014), 4, 6, BAMBOO_LIGHT, BAMBOO_DARK)
-	# 甲片侧边缝线
+		b.add_ellipsoid(Vector3(float(sx), 0.335, -0.184), Vector3(0.018, 0.018, 0.014), 4, 6, BUCKLE, BAMBOO_DARK)
 	for side in [-1.0, 1.0]:
-		b.add_box(Vector3(0.172 * side, 0.335, -0.10), Vector3(0.018, 0.15, 0.012), BAMBOO_DARK, 0.0)
-	# 肩甲：圆润肩头 + 双层叠片
+		b.add_box(Vector3(0.172 * side, 0.335, -0.10), Vector3(0.018, 0.15, 0.012), BUCKLE, 0.0)
+	# 斜跨胸背皮带（前后交叉）
+	_add_oriented_bar(b, Vector3(-0.15, 0.49, -0.165), Vector3(0.17, 0.10, -0.155), 0.030, 0.012, LEATHER_DARK, Vector3(0.0, 0.0, -1.0))
+	_add_oriented_bar(b, Vector3(0.15, 0.49, -0.172), Vector3(-0.17, 0.12, -0.162), 0.022, 0.010, LEATHER_LIGHT, Vector3(0.0, 0.0, -1.0))
+	_add_oriented_bar(b, Vector3(-0.15, 0.49, 0.170), Vector3(0.17, 0.10, 0.162), 0.032, 0.012, LEATHER_DARK, Vector3(0.0, 0.0, 1.0))
+	# 肩甲：圆润肩头 + 双层叠片 + 缝线 + 金属扣
 	for side in [-1.0, 1.0]:
-		b.add_ellipsoid(Vector3(0.245 * side, 0.485, 0.0), Vector3(0.105, 0.070, 0.118), 5, 8, LEATHER_MID, LEATHER_DARK)
+		b.add_ellipsoid(Vector3(0.245 * side, 0.485, 0.0), Vector3(0.110, 0.075, 0.122), 5, 8, LEATHER_MID, LEATHER_DARK)
 		b.add_box(Vector3(0.275 * side, 0.475, 0.0), Vector3(0.20, 0.065, 0.25), LEATHER_MID, 0.0)
 		b.add_box(Vector3(0.305 * side, 0.425, 0.0), Vector3(0.165, 0.06, 0.225), LEATHER_DARK, 0.0)
 		b.add_box(Vector3(0.285 * side, 0.515, 0.0), Vector3(0.155, 0.03, 0.21), LEATHER_LIGHT, 0.0)
-		b.add_box(Vector3(0.283 * side, 0.512, -0.105), Vector3(0.14, 0.012, 0.012), BAMBOO_DARK, 0.0)
-	# 腰带 + 竹扣 + 腰侧皮囊 + 玉佩
+		b.add_box(Vector3(0.283 * side, 0.512, -0.105), Vector3(0.14, 0.012, 0.012), BUCKLE, 0.0)
+		b.add_ellipsoid(Vector3(0.285 * side, 0.512, -0.118), Vector3(0.018, 0.018, 0.014), 4, 6, BUCKLE, BAMBOO_DARK)
+	# 腰带 + 金属扣 + 腰侧皮囊 + 玉佩
 	b.add_prism(Vector3(0.0, 0.09, 0.0), 0.208, 0.205, 0.085, 8, LEATHER_DARK, 0.0, false)
-	b.add_box(Vector3(0.0, 0.105, -0.172), Vector3(0.095, 0.095, 0.035), BAMBOO_LIGHT, 0.0)
+	b.add_box(Vector3(0.0, 0.105, -0.172), Vector3(0.095, 0.095, 0.035), BUCKLE, 0.0)
 	b.add_box(Vector3(0.0, 0.105, -0.192), Vector3(0.045, 0.045, 0.02), BAMBOO_DARK, 0.0)
 	b.add_box(Vector3(-0.190, 0.03, -0.105), Vector3(0.10, 0.13, 0.075), LEATHER_MID, 0.0)
 	b.add_box(Vector3(-0.190, 0.075, -0.145), Vector3(0.105, 0.045, 0.02), LEATHER_LIGHT, 0.0)
@@ -233,77 +248,130 @@ func _build_torso_mesh() -> void:
 	# 朱砂腰带
 	b.add_prism(Vector3(0.0, 0.155, 0.0), 0.209, 0.206, 0.038, 8, CINNABAR, 0.0, false)
 	b.add_box(Vector3(0.0, 0.155, -0.172), Vector3(0.10, 0.04, 0.03), CINNABAR_DARK, 0.0)
-	# 靛青围巾（绕颈 + 前垂，圆润）
+	# 兜帽披肩：肩头与后背上的斗篷领 / 披肩布料
+	_add_cloth_panel(b, -0.27, 0.27, 0.50, 0.20, 0.09, 0.20, 6, 3, CLOAK, CLOAK_DARK, 0.022)
+	b.add_ellipsoid(Vector3(-0.235, 0.47, 0.055), Vector3(0.135, 0.08, 0.175), 5, 8, CLOAK, CLOAK_DARK)
+	b.add_ellipsoid(Vector3(0.235, 0.47, 0.055), Vector3(0.135, 0.08, 0.175), 5, 8, CLOAK, CLOAK_DARK)
+	# 靛青围巾 / 领巾（绕颈 + 前垂）
 	b.add_prism(Vector3(0.0, 0.475, 0.0), 0.172, 0.150, 0.115, 9, INDIGO, 0.2, false)
 	b.add_box(Vector3(-0.105, 0.37, -0.150), Vector3(0.09, 0.22, 0.05), INDIGO_DARK, 0.2)
 	b.add_box(Vector3(-0.115, 0.245, -0.145), Vector3(0.07, 0.11, 0.04), INDIGO, 0.15)
 	b.add_box(Vector3(-0.10, 0.50, -0.145), Vector3(0.09, 0.04, 0.035), INDIGO, 0.2)
-	# 竹篓背带
-	b.add_box(Vector3(-0.15, 0.40, 0.165), Vector3(0.045, 0.34, 0.05), LEATHER_DARK, 0.0)
-	b.add_box(Vector3(0.15, 0.40, 0.165), Vector3(0.045, 0.34, 0.05), LEATHER_DARK, 0.0)
+	# 行囊斜挎背带（从右肩到左腰）
+	_add_oriented_bar(b, Vector3(-0.16, 0.47, 0.168), Vector3(0.20, 0.12, 0.168), 0.028, 0.012, LEATHER_DARK, Vector3(0.0, 0.0, 1.0))
 	_attach(_torso, b, "TorsoMesh")
-
 
 func _build_basket_mesh() -> void:
 	var b := LowPolyBuilder.new()
-	# 竹篓：上宽下窄的三段盒体，背在 +Z 侧
-	b.add_box(Vector3(0.0, 0.185, 0.295), Vector3(0.335, 0.13, 0.215), BAMBOO_DARK, 0.0)
-	b.add_box(Vector3(0.0, 0.33, 0.30), Vector3(0.375, 0.20, 0.235), BAMBOO_DARK, 0.0)
-	b.add_box(Vector3(0.0, 0.455, 0.305), Vector3(0.405, 0.10, 0.25), BAMBOO, 0.0)
+	# 右后腰小竹篓行囊：缩小体量给背后长剑让位（保留 BasketMesh 节点）
+	var bx := 0.278
+	var bz := 0.17
+	b.add_box(Vector3(bx, 0.005, bz), Vector3(0.17, 0.16, 0.13), BAMBOO_DARK, 0.0)
+	b.add_box(Vector3(bx, 0.11, bz), Vector3(0.185, 0.12, 0.145), BAMBOO_DARK, 0.0)
 	# 横向竹箍
-	for y in [0.215, 0.315, 0.415, 0.50]:
-		b.add_box(Vector3(0.0, float(y), 0.305), Vector3(0.425, 0.035, 0.265), BAMBOO_LIGHT, 0.0)
-	# 背面纵向竹条（篓背朝 +Z）
-	for x in [-0.155, -0.05, 0.055, 0.155]:
-		b.add_box(Vector3(float(x), 0.36, 0.425), Vector3(0.036, 0.36, 0.028), BAMBOO, 0.0)
-	# 竹篓口 + 卷起的竹席
-	b.add_box(Vector3(0.0, 0.545, 0.30), Vector3(0.43, 0.055, 0.275), BAMBOO_LIGHT, 0.0)
-	b.add_prism(Vector3(-0.12, 0.58, 0.30), 0.075, 0.075, 0.31, 8, BAMBOO, 0.0, true)
-	b.add_box(Vector3(0.0, 0.58, 0.30), Vector3(0.38, 0.025, 0.18), BAMBOO_LIGHT, 0.0)
-	# 篓侧葫芦 / 水壶 + 朱砂布条 + 小斧柄
-	b.add_prism(Vector3(0.215, 0.16, 0.33), 0.060, 0.045, 0.11, 7, BAMBOO_LIGHT, 0.0, true)
-	b.add_prism(Vector3(0.215, 0.27, 0.33), 0.042, 0.030, 0.08, 7, BAMBOO, 0.0, true)
-	b.add_box(Vector3(-0.205, 0.29, 0.32), Vector3(0.035, 0.22, 0.09), CINNABAR, 0.15)
-	b.add_box(Vector3(-0.215, 0.45, 0.32), Vector3(0.045, 0.13, 0.045), WOOD, 0.1)
-	b.add_box(Vector3(-0.215, 0.53, 0.32), Vector3(0.12, 0.075, 0.055), BLADE, 0.1)
-	# 篓底绑绳
-	b.add_box(Vector3(0.0, 0.115, 0.30), Vector3(0.36, 0.03, 0.22), LEATHER_LIGHT, 0.0)
+	for y in [0.0, 0.06, 0.12, 0.18]:
+		b.add_box(Vector3(bx, float(y), bz), Vector3(0.198, 0.022, 0.158), BAMBOO_LIGHT, 0.0)
+	# 背面纵向竹条
+	for x in [-0.06, 0.0, 0.06]:
+		b.add_box(Vector3(bx + float(x), 0.08, bz + 0.075), Vector3(0.022, 0.18, 0.018), BAMBOO, 0.0)
+	# 篓口 + 卷布 + 挂带
+	b.add_box(Vector3(bx, 0.20, bz), Vector3(0.20, 0.035, 0.16), BAMBOO_LIGHT, 0.0)
+	b.add_prism(Vector3(bx - 0.03, 0.24, bz), 0.05, 0.05, 0.16, 7, LINEN, 0.0, true)
+	b.add_box(Vector3(bx, 0.16, bz - 0.085), Vector3(0.04, 0.18, 0.02), LEATHER_LIGHT, 0.0)
+	# 侧挂葫芦水壶
+	b.add_prism(Vector3(bx - 0.13, 0.01, bz + 0.02), 0.052, 0.038, 0.09, 7, BAMBOO_LIGHT, 0.0, true)
+	b.add_prism(Vector3(bx - 0.13, 0.10, bz + 0.02), 0.036, 0.026, 0.06, 7, BAMBOO, 0.0, true)
 	_attach(_torso, b, "BasketMesh")
 
 
+func _build_sword() -> void:
+	var b := LowPolyBuilder.new()
+	# 背后斜挎长剑：剑鞘自左腰斜向右肩，剑柄高出右肩（参考图 3 冒险者）
+	var tip := Vector3(-0.235, -0.12, 0.30)
+	var guard := Vector3(0.195, 0.565, 0.295)
+	var face := Vector3(0.0, 0.0, 1.0)
+	# 剑鞘：深色皮革包覆 + 金属鞘口 / 鞘尾
+	_add_oriented_bar(b, tip, guard, 0.040, 0.022, LEATHER_DARK, face)
+	_add_oriented_bar(b, tip, tip.lerp(guard, 0.12), 0.047, 0.026, BUCKLE, face)
+	_add_oriented_bar(b, tip.lerp(guard, 0.9), guard, 0.049, 0.028, BUCKLE, face)
+	# 鞘上两道皮箍
+	for t in [0.32, 0.68]:
+		var c := tip.lerp(guard, float(t))
+		_add_oriented_bar(b, c - Vector3(0.035, 0.0, 0.0), c + Vector3(0.035, 0.025, 0.0), 0.056, 0.031, LEATHER_LIGHT, face)
+	# 护手（横向，垂直于剑身）
+	var guard_side := Vector3(0.105, -0.056, 0.0)
+	_add_oriented_bar(b, guard - guard_side, guard + guard_side, 0.021, 0.026, BUCKLE, face)
+	# 剑柄 + 缠皮纹 + 圆头
+	var grip_end := guard + Vector3(0.078, 0.16, 0.0)
+	_add_oriented_bar(b, guard, grip_end, 0.022, 0.020, LEATHER_MID, face)
+	for i in 3:
+		var gp := guard.lerp(grip_end, 0.22 + float(i) * 0.24)
+		_add_oriented_bar(b, gp - Vector3(0.028, 0.0, 0.0), gp + Vector3(0.028, 0.0, 0.0), 0.014, 0.027, LEATHER_LIGHT, face)
+	b.add_ellipsoid(grip_end + Vector3(0.006, 0.02, 0.0), Vector3(0.034, 0.036, 0.032), 4, 7, BUCKLE, BAMBOO_DARK)
+	# 剑鞘固定皮带
+	_add_oriented_bar(b, Vector3(-0.12, 0.47, 0.26), Vector3(0.10, 0.30, 0.285), 0.020, 0.010, LEATHER_DARK, face)
+	_attach(_torso, b, "SwordMesh")
+
+
+func _add_oriented_bar(b: LowPolyBuilder, a: Vector3, c: Vector3, half_w: float, half_t: float, color: Color, face_ref: Vector3) -> void:
+	var axis := c - a
+	if axis.length_squared() < 0.000001:
+		return
+	var dir := axis.normalized()
+	var side := dir.cross(face_ref)
+	if side.length_squared() < 0.000001:
+		side = dir.cross(Vector3(0.0, 1.0, 0.0))
+	side = side.normalized()
+	var thick := side.cross(dir).normalized()
+	var hw := side * half_w
+	var ht := thick * half_t
+	var p := [
+		a - hw - ht, a + hw - ht, a + hw + ht, a - hw + ht,
+		c - hw - ht, c + hw - ht, c + hw + ht, c - hw + ht,
+	]
+	var faces := [
+		[0, 1, 2, 3, -thick], [5, 4, 7, 6, thick], [4, 0, 3, 7, -side],
+		[1, 5, 6, 2, side], [3, 2, 6, 7, dir], [4, 5, 1, 0, -dir],
+	]
+	for f in faces:
+		var out: Vector3 = f[4]
+		b.add_quad(p[f[0]], p[f[1]], p[f[2]], p[f[3]], color, out)
+
 func _build_sash_and_cape() -> void:
-	# 朱砂 + 赭石披风 / 布巾：挂在左肩，分两节节点摆动
+	# 连帽斗篷：从肩头披到膝上、盖住后背，分两节节点摆动（保留 CapePivot1/2 节点名）
 	_cape_1 = Node3D.new()
 	_cape_1.name = "CapePivot1"
-	_cape_1.position = Vector3(-0.17, 0.455, 0.14)
+	_cape_1.position = Vector3(0.0, 0.46, 0.16)
 	_torso.add_child(_cape_1)
 	var cb := LowPolyBuilder.new()
-	_add_cloth_panel(cb, -0.11, 0.09, 0.03, -0.52, 0.0, -0.02, 4, 5, CINNABAR, CINNABAR_DARK, 0.022)
-	cb.add_box(Vector3(-0.025, -0.50, -0.015), Vector3(0.22, 0.065, 0.035), OCHRE_HEM, 0.0)
-	cb.add_box(Vector3(-0.01, 0.03, 0.0), Vector3(0.21, 0.05, 0.04), OCHRE_HEM, 0.0)
+	_add_cloth_panel(cb, -0.27, 0.27, 0.02, -0.50, 0.04, 0.075, 7, 5, CLOAK, CLOAK_DARK, 0.030)
+	# 斗篷领口 / 肩线包边（皮革）
+	cb.add_box(Vector3(0.0, 0.015, 0.04), Vector3(0.56, 0.055, 0.07), LEATHER_DARK, 0.0)
+	# 下摆做旧布边
+	cb.add_box(Vector3(0.0, -0.495, 0.075), Vector3(0.55, 0.035, 0.028), LINEN_DARK, 0.0)
 	_attach(_cape_1, cb, "CapeMesh1")
 	_cape_2 = Node3D.new()
 	_cape_2.name = "CapePivot2"
-	_cape_2.position = Vector3(0.0, -0.52, 0.0)
+	_cape_2.position = Vector3(0.0, -0.50, 0.0)
 	_cape_1.add_child(_cape_2)
 	var cb2 := LowPolyBuilder.new()
-	_add_cloth_panel(cb2, -0.12, 0.08, 0.02, -0.38, 0.0, 0.02, 4, 4, CINNABAR_DARK, CINNABAR, 0.018)
-	# 布巾尾端流苏
-	for i in 4:
-		cb2.add_box(Vector3(-0.095 + float(i) * 0.045, -0.41, 0.02), Vector3(0.025, 0.10, 0.025), OCHRE_HEM, 0.1)
+	_add_cloth_panel(cb2, -0.29, 0.29, 0.02, -0.39, 0.0, 0.04, 7, 4, CLOAK_DARK, CLOAK, 0.026)
+	# 破损下摆：几处不等长布条
+	for i in 5:
+		var x := -0.22 + float(i) * 0.11
+		cb2.add_box(Vector3(x, -0.405 - 0.02 * float(i % 2), 0.04), Vector3(0.085, 0.10 + 0.035 * float(i % 2), 0.024), CLOAK_DARK if i % 2 == 0 else CLOAK, 0.0)
 	_attach(_cape_2, cb2, "CapeMesh2")
 
-	# 左侧腰带垂布（两节摆动）
+	# 左侧腰带垂布（两节摆动），色调改深
 	_sash_pivot = Node3D.new()
 	_sash_pivot.name = "SashPivot"
 	_sash_pivot.position = Vector3(0.19, 0.14, -0.06)
 	_torso.add_child(_sash_pivot)
 	var sb := LowPolyBuilder.new()
-	sb.add_box(Vector3(0.0, -0.16, 0.0), Vector3(0.085, 0.34, 0.055), CINNABAR, 0.0)
-	sb.add_box(Vector3(0.01, -0.345, 0.0), Vector3(0.07, 0.09, 0.05), CINNABAR_DARK, 0.0)
+	sb.add_box(Vector3(0.0, -0.16, 0.0), Vector3(0.085, 0.34, 0.055), CINNABAR_DARK, 0.0)
+	sb.add_box(Vector3(0.01, -0.345, 0.0), Vector3(0.07, 0.09, 0.05), CINNABAR, 0.0)
 	sb.add_box(Vector3(0.015, -0.40, 0.0), Vector3(0.04, 0.07, 0.03), OCHRE_HEM, 0.0)
 	_attach(_sash_pivot, sb, "SashMesh")
-
 
 ## 带布褶起伏的分片布料网格（披风 / 垂布）：逐顶点渐变 + 波浪褶皱。
 func _add_cloth_panel(b: LowPolyBuilder, x_left: float, x_right: float, y_top: float, y_bottom: float, z_top: float, z_bottom: float, cols: int, rows: int, col_top: Color, col_bottom: Color, fold: float) -> void:
@@ -337,62 +405,49 @@ func _add_cloth_panel(b: LowPolyBuilder, x_left: float, x_right: float, y_top: f
 
 func _build_head_mesh() -> void:
 	var b := LowPolyBuilder.new()
-	# 脖子
+	# 脖子 + 头 + 下颌 + 鼻 / 耳（圆润椭球）
 	b.add_prism(Vector3(0.0, -0.04, 0.0), 0.075, 0.070, 0.12, 9, SKIN_DARK, 0.0, false)
-	# 头（椭球，更圆润）
 	b.add_ellipsoid(Vector3(0.0, 0.125, 0.0), Vector3(0.122, 0.146, 0.118), 8, 12, SKIN, SKIN_DARK)
-	# 下颌 / 脸颊过渡
 	b.add_ellipsoid(Vector3(0.0, 0.022, -0.008), Vector3(0.088, 0.062, 0.086), 5, 9, SKIN, SKIN_DARK)
-	# 鼻、耳
 	b.add_ellipsoid(Vector3(0.0, 0.10, -0.122), Vector3(0.027, 0.042, 0.034), 4, 7, SKIN, SKIN_DARK)
 	for side: float in [-1.0, 1.0]:
 		b.add_ellipsoid(Vector3(0.124 * side, 0.112, 0.005), Vector3(0.022, 0.045, 0.032), 4, 7, SKIN, SKIN_DARK)
-	# 头发：头顶 + 后脑 + 鬓角 + 发髻
-	b.add_ellipsoid(Vector3(0.0, 0.208, 0.022), Vector3(0.128, 0.098, 0.124), 6, 10, HAIR, HAIR)
-	b.add_ellipsoid(Vector3(0.0, 0.105, 0.122), Vector3(0.112, 0.125, 0.045), 5, 9, HAIR, HAIR)
+	# 头发：额前碎发 + 后脑（藏在兜帽内）
+	b.add_ellipsoid(Vector3(0.0, 0.205, 0.020), Vector3(0.126, 0.095, 0.122), 6, 10, HAIR, HAIR)
+	b.add_ellipsoid(Vector3(0.0, 0.10, 0.118), Vector3(0.11, 0.12, 0.045), 5, 9, HAIR, HAIR)
 	for side: float in [-1.0, 1.0]:
-		b.add_box(Vector3(0.116 * side, 0.115, 0.035), Vector3(0.032, 0.17, 0.19), HAIR, 0.0)
-	b.add_ellipsoid(Vector3(0.0, 0.30, 0.10), Vector3(0.05, 0.045, 0.05), 4, 7, HAIR, HAIR)
-	# 靛青头巾（10 边环 + 前结 + 带尾）
-	b.add_prism(Vector3(0.0, 0.205, 0.0), 0.133, 0.126, 0.058, 10, INDIGO, 0.0, false)
-	b.add_box(Vector3(0.0, 0.225, -0.130), Vector3(0.07, 0.055, 0.035), INDIGO_DARK, 0.0)
-	b.add_box(Vector3(0.145, 0.17, 0.08), Vector3(0.03, 0.16, 0.05), INDIGO_DARK, 0.3)
-	# 五官（正面 -Z，细眉细眼，微圆润）
+		b.add_box(Vector3(0.114 * side, 0.11, 0.03), Vector3(0.028, 0.15, 0.17), HAIR, 0.0)
+	# 五官（正面 -Z，细眉细眼）
 	b.add_ellipsoid(Vector3(-0.052, 0.132, -0.112), Vector3(0.024, 0.015, 0.012), 3, 6, HAIR, HAIR)
 	b.add_ellipsoid(Vector3(0.052, 0.132, -0.112), Vector3(0.024, 0.015, 0.012), 3, 6, HAIR, HAIR)
 	b.add_box(Vector3(-0.055, 0.163, -0.114), Vector3(0.046, 0.011, 0.014), HAIR, 0.0)
 	b.add_box(Vector3(0.055, 0.163, -0.114), Vector3(0.046, 0.011, 0.014), HAIR, 0.0)
-	b.add_box(Vector3(0.0, 0.042, -0.112), Vector3(0.056, 0.015, 0.022), Color(0.52, 0.26, 0.20), 0.0)
-	# 斗笠：16 边宽檐 + 三段编织锥面（竹青 / 竹黄交错）+ 厚檐边 + 3 道竹箍 + 16 条帽骨
-	b.add_prism(Vector3(0.0, 0.25, 0.0), 0.64, 0.61, 0.038, 16, BAMBOO_DARK, 0.0, true)
-	b.add_prism(Vector3(0.0, 0.236, 0.0), 0.60, 0.58, 0.025, 16, BAMBOO_DARK.darkened(0.2), 0.0, false)
-	_add_hat_band(b, 0.286, 0.61, 0.43, 0.105, 16, BAMBOO, BAMBOO_LIGHT)
-	_add_hat_band(b, 0.390, 0.43, 0.27, 0.100, 16, BAMBOO_LIGHT, BAMBOO_DARK)
-	_add_hat_band(b, 0.489, 0.27, 0.09, 0.105, 16, BAMBOO, BAMBOO_LIGHT)
-	# 锥面竹圈（三道凸起竹箍，形成编织层次）
-	for ring in [[0.335, 0.505], [0.415, 0.385], [0.495, 0.275]]:
-		var ry: float = ring[0]
-		var rr: float = ring[1]
-		b.add_prism(Vector3(0.0, ry, 0.0), rr, rr * 1.01, 0.022, 16, BAMBOO_LIGHT, 0.0, false)
-	# 放射状帽骨（16 条细竹条）
-	for i in 16:
-		_add_hat_rib(b, TAU * float(i) / 16.0, BAMBOO_LIGHT if i % 2 == 0 else BAMBOO_DARK)
-	# 顶结 + 朱砂顶饰
-	b.add_prism(Vector3(0.0, 0.59, 0.0), 0.05, 0.035, 0.06, 7, BAMBOO_DARK, 0.0, true)
-	b.add_ellipsoid(Vector3(0.0, 0.665, 0.0), Vector3(0.032, 0.032, 0.032), 4, 7, CINNABAR, CINNABAR_DARK)
+	b.add_box(Vector3(0.0, 0.042, -0.112), Vector3(0.056, 0.015, 0.022), Color(0.44, 0.22, 0.17), 0.0)
+	# 连帽斗篷兜帽：头顶 / 后脑的深苔绿布壳（露出脸部）
+	b.add_ellipsoid(Vector3(0.0, 0.225, 0.030), Vector3(0.158, 0.125, 0.165), 6, 12, CLOAK_LIGHT, CLOAK_DARK)
+	b.add_ellipsoid(Vector3(0.0, 0.135, 0.085), Vector3(0.155, 0.17, 0.085), 6, 10, CLOAK, CLOAK_DARK)
+	# 两侧护耳布片，包住脸颊侧后
+	for side: float in [-1.0, 1.0]:
+		b.add_ellipsoid(Vector3(0.118 * side, 0.12, 0.045), Vector3(0.052, 0.135, 0.105), 5, 8, CLOAK, CLOAK_DARK)
+		b.add_box(Vector3(0.108 * side, 0.07, -0.045), Vector3(0.035, 0.14, 0.075), CLOAK_DARK, 0.0)
+	# 额前帽檐（压住头发但不遮眼）
+	b.add_prism(Vector3(0.0, 0.225, 0.0), 0.150, 0.142, 0.045, 12, CLOAK_LIGHT, 0.0, false)
+	b.add_box(Vector3(0.0, 0.268, -0.075), Vector3(0.22, 0.035, 0.07), CLOAK, 0.0)
+	# 兜帽尖（背后自然垂下）+ 帽缘皮革包边
+	b.add_ellipsoid(Vector3(0.0, 0.225, 0.16), Vector3(0.075, 0.11, 0.085), 5, 8, CLOAK, CLOAK_DARK)
+	b.add_prism(Vector3(0.0, 0.292, 0.02), 0.118, 0.100, 0.030, 12, LEATHER_DARK, 0.0, false)
 	_attach(_head_pivot, b, "HeadMesh")
 
-	# 帽侧朱砂帽缨（可摆动）
+	# 兜帽侧边的小挂饰（保留 HatTasselPivot 节点与摆动动画）
 	_hat_tassel = Node3D.new()
 	_hat_tassel.name = "HatTasselPivot"
-	_hat_tassel.position = Vector3(0.59, 0.25, 0.0)
+	_hat_tassel.position = Vector3(0.135, 0.06, 0.05)
 	_head_pivot.add_child(_hat_tassel)
 	var hb := LowPolyBuilder.new()
-	hb.add_ellipsoid(Vector3(0.0, 0.0, 0.0), Vector3(0.04, 0.04, 0.04), 4, 7, CINNABAR, CINNABAR_DARK)
-	for i in 3:
-		hb.add_box(Vector3(0.02 + float(i) * 0.03, -0.09 - float(i) * 0.025, 0.0), Vector3(0.03, 0.16, 0.03), CINNABAR if i < 2 else CINNABAR_DARK, 0.0)
+	hb.add_ellipsoid(Vector3(0.0, 0.0, 0.0), Vector3(0.028, 0.028, 0.028), 4, 6, BUCKLE, BAMBOO_DARK)
+	for i in 2:
+		hb.add_box(Vector3(0.012 + float(i) * 0.012, -0.055 - float(i) * 0.02, 0.0), Vector3(0.02, 0.09, 0.02), CINNABAR_DARK, 0.0)
 	_attach(_hat_tassel, hb, "HatTasselMesh")
-
 
 ## 斗笠锥面环段：逐段竹青 / 竹黄交错，形成编织格纹。
 func _add_hat_band(b: LowPolyBuilder, y0: float, r0: float, r1: float, height: float, segments: int, col_a: Color, col_b: Color) -> void:
@@ -521,10 +576,10 @@ func animate(delta: float, speed: float, gathering: bool) -> void:
 	# --- 布巾 / 披风 / 腰带垂布 / 矛缨 / 帽缨 摆动 ---
 	var flutter := sin(_time * 1.7) * 0.04
 	var stride_sway := sin(_walk_phase * 2.0) * 0.08 * w
-	_cape_1.rotation.x = 0.20 + 0.12 * w + 0.14 * r + flutter + stride_sway
-	_cape_1.rotation.z = -0.22 + 0.10 * w + sin(_time * 1.3 + 0.7) * 0.05
-	_cape_2.rotation.x = 0.14 + 0.14 * w + 0.12 * r + sin(_time * 2.1 + 1.1) * 0.10 + sin(_walk_phase * 2.0 - 0.8) * 0.14 * w
-	_cape_2.rotation.z = -0.08 + sin(_time * 1.5 + 0.4) * 0.07
+	_cape_1.rotation.x = -(0.035 + 0.14 * w + 0.20 * r) - flutter - stride_sway * 0.6
+	_cape_1.rotation.z = sin(_time * 1.3 + 0.7) * 0.035 + sin(_walk_phase) * 0.025 * w
+	_cape_2.rotation.x = -(0.03 + 0.14 * w + 0.18 * r) - sin(_time * 2.1 + 1.1) * 0.06 - sin(_walk_phase * 2.0 - 0.8) * 0.10 * w
+	_cape_2.rotation.z = sin(_time * 1.5 + 0.4) * 0.05 + sin(_walk_phase + 0.6) * 0.03 * w
 	_sash_pivot.rotation.x = 0.10 + 0.16 * w + sin(_time * 2.0 + 0.5) * 0.10 + sin(_walk_phase * 2.0 + 0.4) * 0.16 * w
 	_sash_pivot.rotation.z = 0.12 + sin(_time * 1.6) * 0.06 + 0.08 * w
 	_spear_tassel.rotation.x = 0.10 + 0.26 * w + sin(_time * 2.4) * 0.10 + sin(_walk_phase * 2.0) * 0.13 * w

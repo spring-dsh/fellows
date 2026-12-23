@@ -23,6 +23,19 @@ static func get_foliage_material() -> ShaderMaterial:
 	return _material_cache["foliage"] as ShaderMaterial
 
 
+## 林间树木专用材质：与叶卡材质相同，但实体部分采样 bark_conifer 树皮贴图 + 苔藓。
+static func get_forest_material() -> ShaderMaterial:
+	if not _material_cache.has("forest"):
+		var mat := ShaderMaterial.new()
+		mat.shader = load(FOLIAGE_SHADER_PATH)
+		mat.set_shader_parameter("atlas_tex", ProceduralTextures.get_atlas())
+		mat.set_shader_parameter("bark_tex", AITextures.get_texture("bark"))
+		mat.set_shader_parameter("bark_strength", 0.88)
+		mat.set_shader_parameter("moss_strength", 0.34)
+		_material_cache["forest"] = mat
+	return _material_cache["forest"] as ShaderMaterial
+
+
 static func get_grass_material(sway_strength: float = 0.07) -> ShaderMaterial:
 	var key := "grass_%d" % int(round(sway_strength * 1000.0))
 	if not _material_cache.has(key):
@@ -139,11 +152,11 @@ static func _add_anchored_card(b: LowPolyBuilder, base: Vector3, yaw: float, wid
 ## 树叶调色板（青绿 / 墨绿，略提亮以配合叶卡透光感）。
 static func _leaf_colors() -> Array[Color]:
 	return [
-		Color(0.07, 0.20, 0.15),
-		Color(0.11, 0.28, 0.19),
-		Color(0.17, 0.37, 0.23),
-		Color(0.27, 0.47, 0.28),
-		Color(0.40, 0.56, 0.32),
+		Color(0.035, 0.10, 0.06),
+		Color(0.05, 0.15, 0.085),
+		Color(0.08, 0.21, 0.11),
+		Color(0.13, 0.29, 0.15),
+		Color(0.20, 0.37, 0.20),
 	]
 
 
@@ -164,28 +177,29 @@ static func build_forest_tree_mesh(variant: int) -> ArrayMesh:
 	var leaf_tip: Color = lc[4]
 
 	if variant == 0:
-		# 针叶树：分层松针叶卡 + 深色小核心，不再用纯几何锥
-		b.add_prism(Vector3.ZERO, 0.62, 0.42, 0.42, 7, _s(trunk_dark), 0.3, false)
-		b.add_prism(Vector3(0.0, 0.30, 0.0), 0.40, 0.14, 4.2, 7, _s(trunk), 0.0, false)
-		b.add_box(Vector3(0.40, 2.25, 0.08), Vector3(0.95, 0.15, 0.15), _s(trunk_light), 0.4)
-		b.add_box(Vector3(-0.38, 2.65, -0.12), Vector3(0.85, 0.14, 0.14), _s(trunk_light), -0.55)
-		var tier_y := [1.45, 2.45, 3.45, 4.45, 5.4, 6.25, 7.0]
-		var tier_w := [2.9, 2.8, 2.5, 2.2, 1.8, 1.4, 1.0]
-		var tier_h := [1.9, 2.0, 2.0, 1.9, 1.7, 1.45, 1.15]
-		var tier_col := [leaf_deep, leaf_dark, leaf_dark, leaf_mid, leaf_mid, leaf_light, leaf_tip]
+		# 高大针叶树：笔直高干（bark_conifer 贴图）+ 高枝层松针叶卡；基础高约 10.5m，
+		# 招摇林里再按 1.45–2.35 倍纵向缩放成 15–25m 的高大针叶林林冠层。
+		b.add_prism(Vector3.ZERO, 0.74, 0.54, 0.55, 8, _s(trunk_dark), 0.3, false)
+		b.add_prism(Vector3(0.0, 0.45, 0.0), 0.54, 0.32, 4.6, 9, _s(trunk), 0.0, false)
+		b.add_prism(Vector3(0.0, 4.9, 0.0), 0.32, 0.20, 4.3, 8, _s(trunk), 0.22, false)
+		b.add_prism(Vector3(0.0, 9.1, 0.0), 0.20, 0.05, 1.55, 7, _s(trunk_light), 0.1, false)
+		var tier_y := [4.75, 5.55, 6.35, 7.15, 7.95, 8.65, 9.3, 9.9]
+		var tier_w := [3.5, 3.6, 3.5, 3.25, 2.95, 2.55, 2.1, 1.55]
+		var tier_h := [2.35, 2.45, 2.45, 2.3, 2.05, 1.85, 1.6, 1.3]
+		var tier_col := [leaf_deep, leaf_dark, leaf_dark, leaf_mid, leaf_mid, leaf_light, leaf_light, leaf_tip]
 		for t in tier_y.size():
 			var y: float = tier_y[t]
 			var w: float = tier_w[t]
 			var h: float = tier_h[t]
 			var col: Color = tier_col[t]
 			# 深色小核心，保证树冠不透光
-			if t < 5:
-				_add_blob(b, Vector3(0.0, y, 0.0), w * 0.34, h * 0.34, h * 0.32, 6, _shade(col, 0.78), float(t) * 0.7)
-			for k in 3:
-				var a := TAU * float(k) / 3.0 + float(t) * 0.8
-				var off := Vector3(cos(a), 0.0, sin(a)) * (w * 0.12)
-				_add_card(b, Vector3(0.0, y + h * 0.42, 0.0) + off, w, h, a, 0.30 + 0.10 * float(t % 2), 0.22 * (1.0 if k % 2 == 0 else -1.0),
-					_shade(col, 0.86), _shade(col, 1.06), ProceduralTextures.RECT_NEEDLE)
+			if t < 6:
+				_add_blob(b, Vector3(0.0, y + 0.25, 0.0), w * 0.32, h * 0.30, h * 0.30, 6, _shade(col, 0.72), float(t) * 0.7)
+			for k in 4:
+				var a := TAU * float(k) / 4.0 + float(t) * 0.72
+				var off := Vector3(cos(a), 0.0, sin(a)) * (w * 0.10)
+				_add_card(b, Vector3(0.0, y + h * 0.40, 0.0) + off, w, h, a, 0.36 + 0.10 * float(t % 2), 0.24 * (1.0 if k % 2 == 0 else -1.0),
+					_shade(col, 0.84), _shade(col, 1.08), ProceduralTextures.RECT_NEEDLE)
 	elif variant == 1:
 		# 阔叶团簇树：深色团簇核心 + 叶卡包裹
 		b.add_prism(Vector3.ZERO, 0.64, 0.42, 0.42, 7, _s(trunk_dark), 0.2, false)
@@ -490,6 +504,75 @@ static func build_reed_mesh() -> ArrayMesh:
 	_add_anchored_card(b, Vector3(0.0, 0.0, 0.0), 1.6, 0.80, 0.9, 0.22, stalk_dark, leaf, ProceduralTextures.RECT_REED, 0.95)
 	var mesh := b.commit()
 	_mesh_cache["reed"] = mesh
+	return mesh
+
+
+## 林下蘑菇丛：4 朵高低错落的小蘑菇（实体，草/蕨材质，顶点色 alpha=0）。
+static func build_mushroom_mesh() -> ArrayMesh:
+	if _mesh_cache.has("mushroom"):
+		return _mesh_cache["mushroom"] as ArrayMesh
+	var b := LowPolyBuilder.new()
+	var caps := [
+		Color(0.62, 0.19, 0.12), Color(0.72, 0.38, 0.16), Color(0.82, 0.68, 0.42), Color(0.50, 0.15, 0.10),
+	]
+	var stem_col := Color(0.86, 0.80, 0.62)
+	var stem_dark := Color(0.62, 0.54, 0.38)
+	var spots := [
+		[Vector3(0.0, 0.0, 0.0), 0.26, 0.19],
+		[Vector3(0.22, 0.0, 0.12), 0.17, 0.13],
+		[Vector3(-0.20, 0.0, 0.14), 0.20, 0.15],
+		[Vector3(0.05, 0.0, -0.22), 0.14, 0.11],
+	]
+	for i in spots.size():
+		var o: Vector3 = spots[i][0]
+		var h: float = spots[i][1]
+		var r: float = spots[i][2]
+		var col: Color = caps[i % caps.size()]
+		b.add_prism(o + Vector3(0.0, 0.0, 0.0), r * 0.20, r * 0.15, h, 5, _s(stem_col if i % 2 == 0 else stem_dark), float(i) * 0.4, false)
+		b.add_cone(o + Vector3(0.0, h - 0.02, 0.0), r, r * 0.72, 6, _s(col), float(i) * 0.6)
+		# 菌盖下沿一圈浅色菌褶
+		b.add_prism(o + Vector3(0.0, h - 0.04, 0.0), r * 0.88, r * 0.96, 0.025, 6, _s(Color(0.74, 0.64, 0.46)), float(i) * 0.6, false)
+	var mesh := b.commit()
+	_mesh_cache["mushroom"] = mesh
+	return mesh
+
+
+## 挂在枝干上的藤蔓：3 条垂枝 + 沿枝叶片卡（从 y=0 向下垂约 3m，alpha 叶卡 + 实体细茎）。
+static func build_vine_mesh() -> ArrayMesh:
+	if _mesh_cache.has("vine"):
+		return _mesh_cache["vine"] as ArrayMesh
+	var b := LowPolyBuilder.new()
+	var stem := Color(0.19, 0.28, 0.13)
+	var leaf_dark := Color(0.12, 0.27, 0.15)
+	var leaf_mid := Color(0.22, 0.42, 0.20)
+	var leaf_light := Color(0.38, 0.56, 0.28)
+	var strands := [
+		[Vector2(0.0, 0.0), 3.3, 0.0],
+		[Vector2(0.52, 0.26), 2.8, 1.1],
+		[Vector2(-0.45, 0.34), 2.5, 2.2],
+	]
+	for si in strands.size():
+		var off: Vector2 = strands[si][0]
+		var length: float = strands[si][1]
+		var ang: float = strands[si][2]
+		var drift := Vector3(sin(ang) * 0.18, 0.0, cos(ang) * 0.18)
+		# 垂枝（4 边细茎，实体）
+		b.add_prism(Vector3(off.x, -length, off.y), 0.016, 0.026, length, 4, _s(stem), ang, false)
+		# 叶片卡沿垂枝错落分布
+		var leaves := 5
+		for li in leaves:
+			var t := float(li + 1) / float(leaves + 1)
+			var y := -length * t
+			var lp := Vector3(off.x + drift.x * t * 1.6, y, off.y + drift.z * t * 1.6)
+			var a := ang + float(li) * 1.37
+			var col: Color = leaf_dark.lerp(leaf_mid, t) if li % 2 == 0 else leaf_mid.lerp(leaf_light, t)
+			_add_card(b, lp, 0.62, 0.56, a, 0.24, 0.20 * (1.0 if li % 2 == 0 else -1.0),
+				_shade(leaf_dark, 0.85), _shade(col, 1.04), ProceduralTextures.RECT_BROAD_B, 1.0)
+		# 梢端小叶片
+		_add_card(b, Vector3(off.x + drift.x * 1.6, -length, off.y + drift.z * 1.6), 0.48, 0.5, ang + 0.8, 0.1, 0.0,
+			_shade(leaf_mid, 0.9), leaf_light, ProceduralTextures.RECT_BROAD, 1.0)
+	var mesh := b.commit()
+	_mesh_cache["vine"] = mesh
 	return mesh
 
 
