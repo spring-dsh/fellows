@@ -38,7 +38,7 @@ func _ready() -> void:
 	_visual = MeshInstance3D.new()
 	_visual.name = "Visual"
 	_visual.mesh = ResourceVisuals.get_mesh(resource_type)
-	_visual.material_override = ResourceVisuals.get_material()
+	_visual.material_override = ResourceVisuals.get_material_for(resource_type)
 	if resource_type == "gui_tree" or resource_type == "stone" or resource_type == "copper":
 		_visual.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 	else:

@@ -21,6 +21,15 @@ static func get_material() -> StandardMaterial3D:
 	return _material
 
 
+## 按类型取材质：可砍桂树使用叶卡植被 Shader（alpha 叶卡），其余资源沿用顶点色材质。
+static func get_material_for(type_id: String) -> Material:
+	if type_id == "gui_tree":
+		return FoliageVisuals.get_foliage_material()
+	if type_id == "ramie" or type_id == "zhuyu":
+		return FoliageVisuals.get_grass_material(0.045)
+	return get_material()
+
+
 static func get_mesh(type_id: String) -> ArrayMesh:
 	if not _mesh_cache.has(type_id):
 		_mesh_cache[type_id] = _build_mesh(type_id)
@@ -59,46 +68,37 @@ static func _build_stone(b: LowPolyBuilder) -> void:
 
 
 static func _build_ramie(b: LowPolyBuilder) -> void:
-	var stalk := Color(0.72, 0.80, 0.42)
-	var leaf := Color(0.42, 0.66, 0.28)
-	var leaf_light := Color(0.58, 0.76, 0.34)
-	var offsets := [
-		Vector3(0.0, 0.0, 0.0),
-		Vector3(0.28, 0.0, 0.12),
-		Vector3(-0.26, 0.0, 0.16),
-		Vector3(0.1, 0.0, -0.28),
-		Vector3(-0.16, 0.0, -0.22),
-		Vector3(0.36, 0.0, -0.12),
-		Vector3(-0.38, 0.0, 0.0),
-		Vector3(0.05, 0.0, 0.34),
-	]
+	# 葛麻：细茎 + 高挑叶片卡片（与草丛同一套程序化叶卡图集），替代荧光尖锥。
+	var stalk := FoliageVisuals._s(Color(0.52, 0.62, 0.34))
+	var leaf_dark := Color(0.24, 0.42, 0.20)
+	var leaf_light := Color(0.48, 0.62, 0.30)
+	var offsets := [Vector2(0.0, 0.0), Vector2(0.28, 0.12), Vector2(-0.26, 0.16), Vector2(0.10, -0.28)]
 	for i in offsets.size():
-		var o: Vector3 = offsets[i]
-		var h := 1.0 + float(i % 3) * 0.22
-		var col: Color = leaf if i % 2 == 0 else leaf_light
-		b.add_cone(o, 0.22, h, 5, col, float(i) * 0.7)
-		b.add_cone(o, 0.06, h + 0.35, 4, stalk, float(i) * 0.4)
+		var o: Vector2 = offsets[i]
+		var h := 0.85 + float(i % 2) * 0.22
+		b.add_prism(Vector3(o.x, 0.0, o.y), 0.045, 0.024, h, 5, stalk, float(i) * 0.5, false)
+	for i in 3:
+		var a := float(i) * 1.15 + 0.3
+		FoliageVisuals._add_cross_cards(b, Vector3(0.0, 0.62 + 0.08 * float(i % 2), 0.0), 0.98, 1.15, a, 0.12,
+			FoliageVisuals._shade(leaf_dark, 0.86), FoliageVisuals._shade(leaf_light, 1.02), ProceduralTextures.RECT_REED, 2)
 
 
 static func _build_zhuyu(b: LowPolyBuilder) -> void:
-	var leaf := Color(0.24, 0.74, 0.36)
-	var leaf_light := Color(0.45, 0.86, 0.42)
-	var flower := Color(0.98, 0.92, 0.52)
-	var offsets := [
-		Vector3(0.0, 0.0, 0.0),
-		Vector3(0.24, 0.0, 0.1),
-		Vector3(-0.22, 0.0, 0.14),
-		Vector3(0.08, 0.0, -0.24),
-		Vector3(-0.14, 0.0, -0.18),
-		Vector3(0.32, 0.0, -0.05),
-	]
+	# 祝余：低矮叶卡草丛 + 淡金花穗。
+	var leaf_dark := Color(0.22, 0.42, 0.22)
+	var leaf_light := Color(0.46, 0.64, 0.32)
+	var flower := Color(0.94, 0.88, 0.52)
+	var flower_light := Color(1.0, 0.96, 0.68)
+	var offsets := [Vector2(0.0, 0.0), Vector2(0.24, 0.10), Vector2(-0.22, 0.14)]
 	for i in offsets.size():
-		var o: Vector3 = offsets[i]
-		var h := 0.5 + float(i % 3) * 0.12
-		var col: Color = leaf if i % 2 == 0 else leaf_light
-		b.add_cone(o, 0.16, h, 5, col, float(i) * 0.6)
-	b.add_box(Vector3(0.0, 0.62, 0.0), Vector3(0.14, 0.22, 0.14), flower, 0.3)
-	b.add_box(Vector3(0.26, 0.52, 0.12), Vector3(0.12, 0.18, 0.12), flower, 0.8)
+		var o: Vector2 = offsets[i]
+		b.add_prism(Vector3(o.x, 0.0, o.y), 0.04, 0.02, 0.42, 5, FoliageVisuals._s(Color(0.42, 0.54, 0.28)), float(i) * 0.6, false)
+	for i in 2:
+		FoliageVisuals._add_cross_cards(b, Vector3(0.0, 0.36, 0.05 * float(i)), 0.92, 0.68, float(i) * 1.3 + 0.2, 0.10,
+			FoliageVisuals._shade(leaf_dark, 0.86), FoliageVisuals._shade(leaf_light, 1.02), ProceduralTextures.RECT_BROAD_B, 2)
+	for i in 4:
+		var p := Vector3([0.0, 0.26, -0.24, 0.16][i], 0.60 + 0.05 * float(i % 2), [0.0, 0.12, 0.12, -0.16][i])
+		b.add_ellipsoid(p, Vector3(0.085, 0.12, 0.085), 4, 6, FoliageVisuals._s(flower_light), FoliageVisuals._s(flower), float(i) * 0.6)
 
 
 static func _build_flint(b: LowPolyBuilder) -> void:

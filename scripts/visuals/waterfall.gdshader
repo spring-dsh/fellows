@@ -1,13 +1,14 @@
 shader_type spatial;
 render_mode unshaded, cull_disabled, blend_mix, depth_draw_never, shadows_disabled;
 
-// 飞瀑水帘：竖直流动的条纹与水花（沿本地 Y 向下滚动，无需贴图）。
+// 飞瀑水帘：竖直流动的成缕水束与水花（沿本地 Y 向下滚动，无需贴图）。
 uniform vec3 water_color : source_color = vec3(0.62, 0.80, 0.84);
 uniform vec3 foam_color : source_color = vec3(0.95, 0.99, 0.99);
 uniform float flow_speed = 1.15;
 uniform float density : hint_range(0.0, 1.0) = 0.92;
 uniform float center_z = 62.0;
 uniform float ribbon_half_width = 3.0;
+uniform float curve_sign = 1.0;
 
 varying vec3 local_pos;
 
@@ -46,19 +47,22 @@ void vertex() {
 void fragment() {
 	float t = TIME * flow_speed;
 	float u = (local_pos.z - center_z) / max(ribbon_half_width, 0.05);
-	// 左右边缘淡出，避免出现生硬矩形边
-	float edge = 1.0 - smoothstep(0.68, 1.0, abs(u));
+	// 左右边缘淡出，避免生硬矩形边
+	float edge = 1.0 - smoothstep(0.64, 1.0, abs(u));
 	// 竖向快速流动的成缕水束
 	float fall = fbm(vec2(u * 4.2, local_pos.y * 0.34 + t));
-	float fine = fbm(vec2(u * 11.0 + 2.3, local_pos.y * 0.95 + t * 1.7));
-	float threads = 0.5 + 0.5 * sin(u * 17.0 + fall * 4.5 + local_pos.y * 0.25 + t * 0.6);
-	float foam = smoothstep(0.40, 0.78, fall * 0.46 + fine * 0.34 + threads * 0.24);
+	float mid = fbm(vec2(u * 7.5 + 1.3, local_pos.y * 0.62 + t * 1.35));
+	float fine = fbm(vec2(u * 12.0 + 2.3, local_pos.y * 1.05 + t * 1.9));
+	float threads = 0.5 + 0.5 * sin(u * 19.0 + fall * 4.5 + local_pos.y * 0.28 + t * 0.6);
+	float foam = smoothstep(0.36, 0.76, fall * 0.40 + mid * 0.24 + fine * 0.22 + threads * 0.24);
 	// 越往下水花越白越实
-	float bottom = 1.0 - smoothstep(3.3, 6.0, local_pos.y);
-	foam = clamp(foam + bottom * 0.42, 0.0, 1.0);
-	vec3 col = mix(water_color, foam_color, 0.22 + foam * 0.78);
+	float bottom = 1.0 - smoothstep(3.0, 5.6, local_pos.y);
+	foam = clamp(foam + bottom * 0.46, 0.0, 1.0);
+	// 顶部入水口略亮
+	float top_glow = smoothstep(8.5, 11.0, local_pos.y) * 0.18;
+	vec3 col = mix(water_color, foam_color, clamp(0.20 + foam * 0.80 + top_glow, 0.0, 1.0));
 	ALBEDO = col;
-	EMISSION = col * 0.36;
+	EMISSION = col * 0.40;
 	// 边缘透出水雾，中间水束明暗交替
-	ALPHA = clamp(edge * (0.30 + 0.62 * foam + bottom * 0.25) * density, 0.0, 1.0);
+	ALPHA = clamp(edge * (0.24 + 0.66 * foam + bottom * 0.28) * density, 0.0, 1.0);
 }

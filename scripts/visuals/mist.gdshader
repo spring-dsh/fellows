@@ -10,6 +10,7 @@ uniform float threshold : hint_range(0.0, 1.0) = 0.42;
 uniform float sharpness : hint_range(0.02, 1.0) = 0.24;
 uniform float fade_start : hint_range(0.0, 1.0) = 0.58;
 uniform float vertical = 0.0;
+uniform sampler2D soft_tex : filter_linear_mipmap, repeat_disable;
 
 varying vec3 world_pos;
 varying vec3 local_pos;
@@ -48,9 +49,8 @@ void vertex() {
 }
 
 void fragment() {
-	vec2 uv = UV - 0.5;
-	float d = length(uv * 2.0);
-	float fade = 1.0 - smoothstep(fade_start, 1.0, d);
+	float soft = texture(soft_tex, UV).a;
+	float fade = soft * smoothstep(0.0, fade_start, soft + 0.15);
 	vec2 p;
 	if (vertical > 0.5) {
 		p = vec2(world_pos.x + world_pos.z * 0.6, world_pos.y) * noise_scale;

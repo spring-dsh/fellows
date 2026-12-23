@@ -296,7 +296,9 @@ func _add_resource(type_id: String, point: Vector2, yaw: float, visual_scale: fl
 	var node := Gatherable.new()
 	node.name = "%s_%02d" % [type_id, next_index]
 	node.setup(type_id)
-	var height := _generator.ground_height(point.x, point.y)
+	var height: float = _generator.ground_height(point.x, point.y)
+	if _generator.has_method("surface_height"):
+		height = _generator.surface_height(point.x, point.y)
 	node.position = Vector3(point.x, height - 0.05, point.y)
 	node.rotation.y = yaw
 	node.scale = Vector3(visual_scale, visual_scale, visual_scale)

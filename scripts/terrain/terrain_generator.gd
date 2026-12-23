@@ -13,6 +13,13 @@ const HALF_SIZE: float = 256.0
 const CELL_SIZE: float = 4.0
 const CELL_COUNT: int = 128
 const GRID_SIZE: int = 129
+# 渲染 / 碰撞用的加密网格（2.048m，250×250 格，125000 三角 ≤ 13 万预算）。
+# 旧的 4m 网格（heights / ground_height）保留用于所有布局判定，保证 240 资源点、
+# 190 视觉树与 50 棵桂树的 X/Z 位置逐点不变。
+const RENDER_CELL_SIZE: float = 2.048
+const RENDER_CELL_COUNT: int = 250
+const RENDER_GRID_SIZE: int = 251
+const TERRAIN_SHADER_PATH := "res://scripts/visuals/terrain.gdshader"
 
 const WATER_LEVEL: float = 3.0
 const BASE_HEIGHT: float = 6.0
@@ -70,6 +77,7 @@ const MOUNTAIN_PEAKS: Array[Array] = [
 
 var seed_value: int = DEFAULT_SEED
 var heights: PackedFloat32Array = PackedFloat32Array()
+var render_heights: PackedFloat32Array = PackedFloat32Array()
 
 var _noise_low: FastNoiseLite
 var _noise_detail: FastNoiseLite
@@ -126,7 +134,7 @@ func _setup_noise() -> void:
 	_noise_peaks.fractal_gain = 0.45
 
 
-## 预计算 129×129 的高度网格，供网格、碰撞与出生点采样使用。
+## 预计算旧 4m 布局网格（129×129）与加密渲染网格（251×251）的高度。
 func generate() -> void:
 	heights.resize(GRID_SIZE * GRID_SIZE)
 	for iz in GRID_SIZE:
@@ -135,14 +143,46 @@ func generate() -> void:
 		for ix in GRID_SIZE:
 			var x := -HALF_SIZE + float(ix) * CELL_SIZE
 			heights[row + ix] = _raw_height(x, z)
+	render_heights.resize(RENDER_GRID_SIZE * RENDER_GRID_SIZE)
+	for iz in RENDER_GRID_SIZE:
+		var z := -HALF_SIZE + float(iz) * RENDER_CELL_SIZE
+		var row := iz * RENDER_GRID_SIZE
+		for ix in RENDER_GRID_SIZE:
+			var x := -HALF_SIZE + float(ix) * RENDER_CELL_SIZE
+			render_heights[row + ix] = _raw_height(x, z)
 
 
 func get_seed() -> int:
 	return seed_value
 
 
+## 渲染与碰撞网格的三角数（2.048m 加密网格：250×250×2 = 125000）。
 func get_triangle_count() -> int:
-	return CELL_COUNT * CELL_COUNT * 2
+	return RENDER_CELL_COUNT * RENDER_CELL_COUNT * 2
+
+
+## 加密渲染网格（2.048m）上的精确表面高度；物体贴地、出生点与碰撞均使用此高度。
+func surface_height(x: float, z: float) -> float:
+	var fx := clampf((x + HALF_SIZE) / RENDER_CELL_SIZE, 0.0, float(RENDER_CELL_COUNT))
+	var fz := clampf((z + HALF_SIZE) / RENDER_CELL_SIZE, 0.0, float(RENDER_CELL_COUNT))
+	var ix := mini(int(floor(fx)), RENDER_CELL_COUNT - 1)
+	var iz := mini(int(floor(fz)), RENDER_CELL_COUNT - 1)
+	var tx := fx - float(ix)
+	var tz := fz - float(iz)
+	var i00 := iz * RENDER_GRID_SIZE + ix
+	var h00 := render_heights[i00]
+	var h10 := render_heights[i00 + 1]
+	var h01 := render_heights[i00 + RENDER_GRID_SIZE]
+	var h11 := render_heights[i00 + RENDER_GRID_SIZE + 1]
+	if ((ix + iz) & 1) == 0:
+		if tx + tz <= 1.0:
+			return h00 + (h10 - h00) * tx + (h01 - h00) * tz
+		var u := 1.0 - tx
+		var v := 1.0 - tz
+		return h11 + (h01 - h11) * u + (h10 - h11) * v
+	if tz >= tx:
+		return h00 + (h11 - h00) * tx + (h01 - h00) * (tz - tx)
+	return h00 + (h10 - h00) * (tx - tz) + (h11 - h00) * tz
 
 
 ## 解析高度函数；与网格采样高度一致（误差只在三角面插值范围内）。
@@ -179,18 +219,18 @@ func ground_height(x: float, z: float) -> float:
 func get_spawn_position() -> Vector3:
 	return Vector3(
 		SPAWN_POINT.x,
-		ground_height(SPAWN_POINT.x, SPAWN_POINT.y),
+		surface_height(SPAWN_POINT.x, SPAWN_POINT.y),
 		SPAWN_POINT.y
 	)
 
 
 func landmark_points() -> Dictionary:
 	return {
-		"石滩": Vector3(BEACH_CENTER.x, ground_height(BEACH_CENTER.x, BEACH_CENTER.y), BEACH_CENTER.y),
-		"青丘草甸": Vector3(MEADOW_CENTER.x, ground_height(MEADOW_CENTER.x, MEADOW_CENTER.y), MEADOW_CENTER.y),
-		"招摇林": Vector3(FOREST_CENTER.x, ground_height(FOREST_CENTER.x, FOREST_CENTER.y), FOREST_CENTER.y),
-		"飞瀑潭": Vector3(POND_CENTER.x, ground_height(POND_CENTER.x, POND_CENTER.y), POND_CENTER.y),
-		"青丘山": Vector3(MOUNTAIN_CENTER.x, ground_height(MOUNTAIN_CENTER.x, MOUNTAIN_CENTER.y), MOUNTAIN_CENTER.y),
+		"石滩": Vector3(BEACH_CENTER.x, surface_height(BEACH_CENTER.x, BEACH_CENTER.y), BEACH_CENTER.y),
+		"青丘草甸": Vector3(MEADOW_CENTER.x, surface_height(MEADOW_CENTER.x, MEADOW_CENTER.y), MEADOW_CENTER.y),
+		"招摇林": Vector3(FOREST_CENTER.x, surface_height(FOREST_CENTER.x, FOREST_CENTER.y), FOREST_CENTER.y),
+		"飞瀑潭": Vector3(POND_CENTER.x, surface_height(POND_CENTER.x, POND_CENTER.y), POND_CENTER.y),
+		"青丘山": Vector3(MOUNTAIN_CENTER.x, surface_height(MOUNTAIN_CENTER.x, MOUNTAIN_CENTER.y), MOUNTAIN_CENTER.y),
 	}
 
 
@@ -308,8 +348,9 @@ func _raw_height(x: float, z: float) -> float:
 	return h
 
 
-func _face_color(center: Vector3, normal: Vector3, rng: RandomNumberGenerator) -> Color:
-	var p := Vector2(center.x, center.z)
+## 顶点色（青绿山水色板 + 草甸 / 林下 / 崖壁 / 水底分带 + 雪线），alpha 存顶点 AO。
+func _vertex_color(x: float, z: float, altitude: float, normal: Vector3, ao: float) -> Color:
+	var p := Vector2(x, z)
 	var meadow_w := _region_weight(p, MEADOW_CENTER, MEADOW_RADIUS)
 	var forest_w := _region_weight(p, FOREST_CENTER, FOREST_RADIUS)
 	var mountain_w := _region_weight(p, MOUNTAIN_CENTER, MOUNTAIN_RADIUS)
@@ -317,16 +358,16 @@ func _face_color(center: Vector3, normal: Vector3, rng: RandomNumberGenerator) -
 	var beach_w := _region_weight(p, BEACH_CENTER, BEACH_RADIUS)
 	var summit_w := _region_weight(p, ALTAR_POINT, SUMMIT_RADIUS)
 
-	var patch := clampf(_noise_detail.get_noise_2d(center.x * 0.5, center.z * 0.5) * 0.5 + 0.5, 0.0, 1.0)
+	var patch := clampf(_noise_detail.get_noise_2d(x * 0.5, z * 0.5) * 0.5 + 0.5, 0.0, 1.0)
 	var meadow_mix := clampf(meadow_w * 1.3, 0.0, 1.0)
 	var col := COLOR_BASE.lerp(COLOR_MEADOW, meadow_mix)
 	# 草甸分带：大尺度黄绿斑块 + 赭黄斑块（浅绿 / 黄绿 / 赭黄交错）
-	var band := clampf(_noise_detail.get_noise_2d(center.x * 0.35 + 120.0, center.z * 0.35 - 80.0) * 0.5 + 0.5, 0.0, 1.0)
-	var ochre_band := clampf(_noise_low.get_noise_2d(center.x * 1.7 + 310.0, center.z * 1.7 + 150.0) * 0.5 + 0.5, 0.0, 1.0)
+	var band := clampf(_noise_detail.get_noise_2d(x * 0.35 + 120.0, z * 0.35 - 80.0) * 0.5 + 0.5, 0.0, 1.0)
+	var ochre_band := clampf(_noise_low.get_noise_2d(x * 1.7 + 310.0, z * 1.7 + 150.0) * 0.5 + 0.5, 0.0, 1.0)
 	col = col.lerp(COLOR_MEADOW_LIGHT, smoothstep(0.45, 0.68, band) * 0.72 * meadow_mix)
 	col = col.lerp(COLOR_MEADOW_OCHRE, smoothstep(0.50, 0.72, ochre_band) * 0.62 * meadow_mix)
 	# 草甸中等尺度色斑（约 25–35m），让近景草甸有黄绿 / 赭黄层次
-	var patch_small := clampf(_noise_peaks.get_noise_2d(center.x * 1.15 + 55.0, center.z * 1.15 - 20.0) * 0.5 + 0.5, 0.0, 1.0)
+	var patch_small := clampf(_noise_peaks.get_noise_2d(x * 1.15 + 55.0, z * 1.15 - 20.0) * 0.5 + 0.5, 0.0, 1.0)
 	col = col.lerp(COLOR_MEADOW_LIGHT, smoothstep(0.48, 0.70, patch_small) * 0.58 * meadow_mix)
 	col = col.lerp(COLOR_MEADOW_OCHRE, smoothstep(0.66, 0.85, patch_small) * 0.52 * meadow_mix)
 	# 草地大范围色带（非林下 / 非山体处也有浅绿 / 赭黄变化）
@@ -340,9 +381,8 @@ func _face_color(center: Vector3, normal: Vector3, rng: RandomNumberGenerator) -
 	col = col.lerp(COLOR_FOREST_LIGHT, smoothstep(0.40, 0.70, band) * 0.36 * forest_mix)
 
 	# 青丘山：随海拔青蓝 → 浅青 → 月白积雪（雪线随坡度与噪声自然起伏）
-	var altitude := center.y
 	var high := clampf((altitude - 22.0) / 34.0, 0.0, 1.0)
-	var snow_noise := (_noise_detail.get_noise_2d(center.x * 1.3 + 77.0, center.z * 1.3 - 31.0) * 0.5 + 0.5)
+	var snow_noise := (_noise_detail.get_noise_2d(x * 1.3 + 77.0, z * 1.3 - 31.0) * 0.5 + 0.5)
 	var snow_line := 56.0 + snow_noise * 7.0
 	var snow := smoothstep(snow_line, snow_line + 10.0, altitude) * (0.40 + 0.60 * clampf(normal.y, 0.0, 1.0))
 	# 雪线以下山体青色，立面上部向浅青过渡
@@ -363,11 +403,11 @@ func _face_color(center: Vector3, normal: Vector3, rng: RandomNumberGenerator) -
 	col = col.lerp(beach_col, clampf(beach_w * 1.35, 0.0, 1.0))
 
 	# 飞瀑潭：水边浅沙 → 浅青 → 深青水底
-	var shore_band := clampf(1.0 - absf(center.y - (WATER_LEVEL + 0.35)) / 1.6, 0.0, 1.0)
+	var shore_band := clampf(1.0 - absf(altitude - (WATER_LEVEL + 0.35)) / 1.6, 0.0, 1.0)
 	var shore_mix := clampf(pond_w * 3.0, 0.0, 1.0) * shore_band
 	col = col.lerp(COLOR_SHORE, shore_mix * 0.9)
-	if center.y < WATER_LEVEL + 0.35:
-		var depth := clampf((WATER_LEVEL + 0.35 - center.y) / 5.0, 0.0, 1.0)
+	if altitude < WATER_LEVEL + 0.35:
+		var depth := clampf((WATER_LEVEL + 0.35 - altitude) / 5.0, 0.0, 1.0)
 		col = col.lerp(COLOR_SHALLOW, smoothstep(0.0, 0.28, depth))
 		col = col.lerp(COLOR_POND_BED, smoothstep(0.22, 0.80, depth) * clampf(maxf(pond_w * 1.2, depth), 0.0, 1.0))
 
@@ -375,100 +415,134 @@ func _face_color(center: Vector3, normal: Vector3, rng: RandomNumberGenerator) -
 	var summit_mix := clampf(summit_w * 1.15, 0.0, 1.0) * smoothstep(66.0, 76.0, altitude)
 	col = col.lerp(COLOR_SUMMIT, summit_mix)
 
-	# 逐面轻微明暗抖动，强化低模小三角面
-	var v := rng.randf_range(0.90, 1.10)
-	return Color(clampf(col.r * v, 0.0, 1.0), clampf(col.g * v, 0.0, 1.0), clampf(col.b * v, 0.0, 1.0), 1.0)
+	# 逐顶点轻微水墨斑驳（取代逐面随机，避免出现大块纯色三角）
+	var mottle := clampf(_noise_peaks.get_noise_2d(x * 2.4 + 13.0, z * 2.4 - 7.0) * 0.5 + 0.5, 0.0, 1.0)
+	var v := 0.93 + 0.12 * mottle
+	return Color(
+		clampf(col.r * v, 0.0, 1.0),
+		clampf(col.g * v, 0.0, 1.0),
+		clampf(col.b * v, 0.0, 1.0),
+		clampf(ao, 0.0, 1.0)
+	)
 
 
-## 生成平面着色地形网格：每个三角面独立 3 个顶点，带逐面法线与顶点色。
+## 顶点 AO：邻域平均高度高于自身（沟壑 / 山脚）变暗，山脊略提亮；陡坡再压暗。
+func _vertex_ao(ix: int, iz: int, h: float, normal: Vector3) -> float:
+	var avg := 0.0
+	var count := 0
+	for r in [2, 5]:
+		var rr: int = r
+		for o in [Vector2i(-rr, 0), Vector2i(rr, 0), Vector2i(0, -rr), Vector2i(0, rr),
+				Vector2i(-rr, -rr), Vector2i(rr, -rr), Vector2i(-rr, rr), Vector2i(rr, rr)]:
+			var ox: int = clampi(ix + int(o.x), 0, RENDER_GRID_SIZE - 1)
+			var oz: int = clampi(iz + int(o.y), 0, RENDER_GRID_SIZE - 1)
+			avg += render_heights[oz * RENDER_GRID_SIZE + ox]
+			count += 1
+	avg /= float(count)
+	var concave := maxf(0.0, avg - h)
+	var ridge := maxf(0.0, h - avg)
+	var ao := 1.0 - concave * 0.20 + ridge * 0.05
+	# 坡度遮蔽：越陡越暗（山脚 / 崖壁体积感）
+	ao *= lerpf(0.86, 1.0, clampf(normal.y, 0.0, 1.0))
+	return clampf(ao, 0.52, 1.06)
+
+
+## 生成加密平滑地形网格：251×251 共享顶点 + 平滑法线 + 顶点色（alpha=AO）+ 125000 三角。
 func build_mesh() -> ArrayMesh:
-	var tri_count := get_triangle_count()
-	var vert_count := tri_count * 3
-	_build_vertices = PackedVector3Array()
-	_build_normals = PackedVector3Array()
-	_build_colors = PackedColorArray()
-	_build_vertices.resize(vert_count)
-	_build_normals.resize(vert_count)
-	_build_colors.resize(vert_count)
-	_build_rng = RandomNumberGenerator.new()
-	_build_rng.seed = seed_value
+	var count := RENDER_GRID_SIZE * RENDER_GRID_SIZE
+	var vertices := PackedVector3Array()
+	var normals := PackedVector3Array()
+	var colors := PackedColorArray()
+	vertices.resize(count)
+	normals.resize(count)
+	colors.resize(count)
+	var cell := RENDER_CELL_SIZE
+	var rg := RENDER_GRID_SIZE
+	for iz in rg:
+		var z := -HALF_SIZE + float(iz) * cell
+		for ix in rg:
+			var x := -HALF_SIZE + float(ix) * cell
+			var i := iz * rg + ix
+			var h := render_heights[i]
+			var ixm := maxi(ix - 1, 0)
+			var ixp := mini(ix + 1, rg - 1)
+			var izm := maxi(iz - 1, 0)
+			var izp := mini(iz + 1, rg - 1)
+			var dx := (render_heights[iz * rg + ixp] - render_heights[iz * rg + ixm]) / (float(ixp - ixm) * cell)
+			var dz := (render_heights[izp * rg + ix] - render_heights[izm * rg + ix]) / (float(izp - izm) * cell)
+			var normal := Vector3(-dx, 1.0, -dz).normalized()
+			var ao := _vertex_ao(ix, iz, h, normal)
+			vertices[i] = Vector3(x, h, z)
+			normals[i] = normal
+			colors[i] = _vertex_color(x, z, h, normal, ao)
 
+	var indices := PackedInt32Array()
+	indices.resize(RENDER_CELL_COUNT * RENDER_CELL_COUNT * 6)
 	var w := 0
-	for iz in CELL_COUNT:
-		var z0 := -HALF_SIZE + float(iz) * CELL_SIZE
-		var z1 := z0 + CELL_SIZE
-		for ix in CELL_COUNT:
-			var x0 := -HALF_SIZE + float(ix) * CELL_SIZE
-			var x1 := x0 + CELL_SIZE
-			var i00 := iz * GRID_SIZE + ix
-			var h00 := heights[i00]
-			var h10 := heights[i00 + 1]
-			var h01 := heights[i00 + GRID_SIZE]
-			var h11 := heights[i00 + GRID_SIZE + 1]
-			var p00 := Vector3(x0, h00, z0)
-			var p10 := Vector3(x1, h10, z0)
-			var p01 := Vector3(x0, h01, z1)
-			var p11 := Vector3(x1, h11, z1)
+	for iz in RENDER_CELL_COUNT:
+		for ix in RENDER_CELL_COUNT:
+			var i00 := iz * rg + ix
+			var i10 := i00 + 1
+			var i01 := i00 + rg
+			var i11 := i01 + 1
 			if ((ix + iz) & 1) == 0:
-				w = _write_face(w, p00, p10, p01)
-				w = _write_face(w, p10, p11, p01)
+				# 对角线 (1,0)-(0,1)，法线朝上
+				indices[w] = i00
+				indices[w + 1] = i01
+				indices[w + 2] = i10
+				indices[w + 3] = i10
+				indices[w + 4] = i01
+				indices[w + 5] = i11
 			else:
-				w = _write_face(w, p00, p10, p11)
-				w = _write_face(w, p00, p11, p01)
+				# 对角线 (0,0)-(1,1)
+				indices[w] = i00
+				indices[w + 1] = i01
+				indices[w + 2] = i11
+				indices[w + 3] = i00
+				indices[w + 4] = i11
+				indices[w + 5] = i10
+			w += 6
 
 	var arrays := []
 	arrays.resize(Mesh.ARRAY_MAX)
-	arrays[Mesh.ARRAY_VERTEX] = _build_vertices
-	arrays[Mesh.ARRAY_NORMAL] = _build_normals
-	arrays[Mesh.ARRAY_COLOR] = _build_colors
+	arrays[Mesh.ARRAY_VERTEX] = vertices
+	arrays[Mesh.ARRAY_NORMAL] = normals
+	arrays[Mesh.ARRAY_COLOR] = colors
+	arrays[Mesh.ARRAY_INDEX] = indices
 	var mesh := ArrayMesh.new()
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 	return mesh
 
 
-func _write_face(w: int, a: Vector3, b: Vector3, c: Vector3) -> int:
-	var n := (b - a).cross(c - a)
-	if n.length_squared() <= 0.0000001:
-		# 退化三角面兜底
-		n = Vector3.UP
-	else:
-		n = n.normalized()
-	if n.y < 0.0:
-		var tmp := b
-		b = c
-		c = tmp
-		n = -n
-	var col := _face_color((a + b + c) / 3.0, n, _build_rng)
-	for v in [a, b, c]:
-		_build_vertices[w] = v
-		_build_normals[w] = n
-		_build_colors[w] = col
-		w += 1
-	return w
-
-
-## 与渲染网格完全一致的碰撞三角面（朝上）。
+## 与渲染网格完全一致的碰撞三角面（朝上，加密 2.048m 网格）。
 func build_collision_faces() -> PackedVector3Array:
 	var faces := PackedVector3Array()
-	faces.resize(get_triangle_count() * 3)
+	var tri_count := RENDER_CELL_COUNT * RENDER_CELL_COUNT * 2
+	faces.resize(tri_count * 3)
 	var w := 0
-	for iz in CELL_COUNT:
-		var z0 := -HALF_SIZE + float(iz) * CELL_SIZE
-		var z1 := z0 + CELL_SIZE
-		for ix in CELL_COUNT:
-			var x0 := -HALF_SIZE + float(ix) * CELL_SIZE
-			var x1 := x0 + CELL_SIZE
-			var i00 := iz * GRID_SIZE + ix
-			var p00 := Vector3(x0, heights[i00], z0)
-			var p10 := Vector3(x1, heights[i00 + 1], z0)
-			var p01 := Vector3(x0, heights[i00 + GRID_SIZE], z1)
-			var p11 := Vector3(x1, heights[i00 + GRID_SIZE + 1], z1)
+	var cell := RENDER_CELL_SIZE
+	var rg := RENDER_GRID_SIZE
+	for iz in RENDER_CELL_COUNT:
+		var z0 := -HALF_SIZE + float(iz) * cell
+		var z1 := z0 + cell
+		for ix in RENDER_CELL_COUNT:
+			var x0 := -HALF_SIZE + float(ix) * cell
+			var x1 := x0 + cell
+			var i00 := iz * rg + ix
+			var h00 := render_heights[i00]
+			var h10 := render_heights[i00 + 1]
+			var h01 := render_heights[i00 + rg]
+			var h11 := render_heights[i00 + rg + 1]
+			var p00 := Vector3(x0, h00, z0)
+			var p10 := Vector3(x1, h10, z0)
+			var p01 := Vector3(x0, h01, z1)
+			var p11 := Vector3(x1, h11, z1)
 			if ((ix + iz) & 1) == 0:
-				w = _write_collision_face(faces, w, p00, p10, p01)
-				w = _write_collision_face(faces, w, p10, p11, p01)
+				w = _write_collision_face(faces, w, p00, p01, p10)
+				w = _write_collision_face(faces, w, p10, p01, p11)
 			else:
-				w = _write_collision_face(faces, w, p00, p10, p11)
-				w = _write_collision_face(faces, w, p00, p11, p01)
+				w = _write_collision_face(faces, w, p00, p01, p11)
+				w = _write_collision_face(faces, w, p00, p11, p10)
 	return faces
 
 
@@ -484,12 +558,8 @@ func _write_collision_face(faces: PackedVector3Array, w: int, a: Vector3, b: Vec
 	return w + 3
 
 
-func build_material() -> StandardMaterial3D:
-	var mat := StandardMaterial3D.new()
-	mat.vertex_color_use_as_albedo = true
-	mat.vertex_color_is_srgb = false
-	mat.roughness = 0.95
-	mat.metallic = 0.0
-	mat.specular_mode = BaseMaterial3D.SPECULAR_DISABLED
-	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+func build_material() -> ShaderMaterial:
+	var mat := ShaderMaterial.new()
+	mat.shader = load(TERRAIN_SHADER_PATH)
+	mat.set_shader_parameter("paper_tex", ProceduralTextures.get_paper())
 	return mat
