@@ -106,19 +106,23 @@ static func _build_stone(b: LowPolyBuilder) -> void:
 
 
 static func _build_ramie(b: LowPolyBuilder) -> void:
-	# 葛麻：细茎 + 高挑叶片卡片（与草丛同一套程序化叶卡图集），替代荧光尖锥。
-	var stalk := FoliageVisuals._s(Color(0.52, 0.62, 0.34))
-	var leaf_dark := Color(0.24, 0.42, 0.20)
-	var leaf_light := Color(0.48, 0.62, 0.30)
-	var offsets := [Vector2(0.0, 0.0), Vector2(0.28, 0.12), Vector2(-0.26, 0.16), Vector2(0.10, -0.28)]
+	# 葛麻：几根细茎 + 成簇宽叶卡片（与草丛同一套程序化叶卡图集），不再像高挑的芦苇尖刺。
+	var stalk := FoliageVisuals._s(Color(0.50, 0.60, 0.34))
+	var leaf_dark := Color(0.22, 0.40, 0.20)
+	var leaf_mid := Color(0.34, 0.52, 0.25)
+	var leaf_light := Color(0.52, 0.64, 0.32)
+	var offsets := [Vector2(0.0, 0.0), Vector2(0.24, 0.10), Vector2(-0.22, 0.14), Vector2(0.08, -0.24)]
 	for i in offsets.size():
 		var o: Vector2 = offsets[i]
-		var h := 0.85 + float(i % 2) * 0.22
-		b.add_prism(Vector3(o.x, 0.0, o.y), 0.045, 0.024, h, 5, stalk, float(i) * 0.5, false)
-	for i in 3:
-		var a := float(i) * 1.15 + 0.3
-		FoliageVisuals._add_cross_cards(b, Vector3(0.0, 0.62 + 0.08 * float(i % 2), 0.0), 0.98, 1.15, a, 0.12,
-			FoliageVisuals._shade(leaf_dark, 0.86), FoliageVisuals._shade(leaf_light, 1.02), ProceduralTextures.RECT_REED, 2)
+		var h := 0.62 + float(i % 2) * 0.18
+		b.add_prism(Vector3(o.x, 0.0, o.y), 0.038, 0.022, h, 5, stalk, float(i) * 0.5, false)
+	# 5 张交错的宽叶卡，形成低矮蓬松的一丛
+	FoliageVisuals._add_cross_cards(b, Vector3(0.0, 0.42, 0.0), 0.78, 0.66, 0.3, 0.14,
+		FoliageVisuals._shade(leaf_dark, 0.86), FoliageVisuals._shade(leaf_mid, 1.04), ProceduralTextures.RECT_BROAD, 2)
+	FoliageVisuals._add_cross_cards(b, Vector3(0.06, 0.62, 0.04), 0.66, 0.58, 1.35, 0.10,
+		FoliageVisuals._shade(leaf_mid, 0.88), FoliageVisuals._shade(leaf_light, 1.06), ProceduralTextures.RECT_BROAD_B, 2)
+	FoliageVisuals._add_card(b, Vector3(-0.10, 0.72, -0.02), 0.52, 0.44, 2.2, 0.18, 0.15,
+		FoliageVisuals._shade(leaf_mid, 0.90), FoliageVisuals._shade(leaf_light, 1.08), ProceduralTextures.RECT_BROAD)
 
 
 static func _build_zhuyu(b: LowPolyBuilder) -> void:
@@ -150,13 +154,21 @@ static func _build_flint(b: LowPolyBuilder) -> void:
 
 
 static func _build_copper(b: LowPolyBuilder) -> void:
-	# 苔石包裹的铜矿露头：几块圆润岩体 + 青蓝矿脉（矿脉在 GlowVeins 独立网格）
-	var rock := Color(0.34, 0.37, 0.39)
-	var rock_light := Color(0.45, 0.48, 0.47)
-	var rock_dark := Color(0.27, 0.30, 0.32)
-	b.add_prism(Vector3(0.0, 0.0, 0.0), 1.05, 0.84, 1.02, 7, rock, 0.25, true)
-	b.add_prism(Vector3(0.52, 0.0, 0.22), 0.72, 0.46, 1.34, 6, rock_light, 0.75, true)
-	b.add_prism(Vector3(-0.55, 0.0, 0.34), 0.64, 0.40, 0.94, 6, rock_dark, -0.35, true)
-	b.add_ellipsoid(Vector3(0.08, 1.22, -0.2), Vector3(0.62, 0.40, 0.55), 5, 8, rock_light, rock_dark)
-	b.add_prism(Vector3(0.38, 0.18, -0.58), 0.44, 0.25, 0.62, 5, rock, 0.6, true)
-	b.add_ellipsoid(Vector3(-0.48, 0.62, 0.28), Vector3(0.34, 0.30, 0.32), 4, 7, rock_light, rock_dark)
+	# 苔石包裹的铜矿露头：圆润多块岩体组合 + 顶部苔盖 + 小碎石（矿脉在 GlowVeins 独立网格）
+	var rock := Color(0.36, 0.40, 0.41)
+	var rock_light := Color(0.48, 0.51, 0.49)
+	var rock_dark := Color(0.27, 0.31, 0.32)
+	var moss_col := Color(0.16, 0.28, 0.16)
+	var moss_dark := Color(0.09, 0.18, 0.11)
+	b.add_ellipsoid(Vector3(0.0, 0.42, 0.0), Vector3(1.02, 0.56, 0.86), 6, 9, rock_light, rock_dark, 0.25)
+	b.add_ellipsoid(Vector3(0.55, 0.44, 0.20), Vector3(0.66, 0.62, 0.58), 5, 8, rock, rock_dark, 0.75)
+	b.add_ellipsoid(Vector3(-0.52, 0.34, 0.32), Vector3(0.58, 0.46, 0.52), 5, 8, rock_light.lerp(rock, 0.5), rock_dark, -0.35)
+	b.add_ellipsoid(Vector3(0.06, 1.00, -0.16), Vector3(0.64, 0.40, 0.55), 5, 8, rock_light, rock_dark, 0.15)
+	b.add_ellipsoid(Vector3(0.40, 0.22, -0.56), Vector3(0.44, 0.28, 0.38), 4, 7, rock, rock_dark, 0.6)
+	b.add_ellipsoid(Vector3(-0.46, 0.56, 0.28), Vector3(0.36, 0.30, 0.32), 4, 7, rock_light, rock_dark, 0.9)
+	# 顶部苔盖
+	b.add_ellipsoid(Vector3(-0.05, 0.88, 0.04), Vector3(0.58, 0.11, 0.48), 3, 8, moss_col, moss_dark, 0.4)
+	b.add_ellipsoid(Vector3(0.44, 0.66, 0.16), Vector3(0.30, 0.08, 0.26), 3, 7, moss_col, moss_dark, 1.1)
+	# 底部碎石
+	b.add_ellipsoid(Vector3(0.92, 0.12, -0.32), Vector3(0.24, 0.16, 0.22), 4, 6, rock, rock_dark, 0.2)
+	b.add_ellipsoid(Vector3(-0.86, 0.10, -0.28), Vector3(0.20, 0.14, 0.18), 4, 6, rock_light, rock_dark, 0.7)

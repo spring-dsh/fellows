@@ -54,15 +54,18 @@ void fragment() {
 	float mid = fbm(vec2(u * 7.5 + 1.3, local_pos.y * 0.62 + t * 1.35));
 	float fine = fbm(vec2(u * 12.0 + 2.3, local_pos.y * 1.05 + t * 1.9));
 	float threads = 0.5 + 0.5 * sin(u * 19.0 + fall * 4.5 + local_pos.y * 0.28 + t * 0.6);
-	float foam = smoothstep(0.36, 0.76, fall * 0.40 + mid * 0.24 + fine * 0.22 + threads * 0.24);
+	// 更细密的水束：细丝交织 + 较慢的纵向流纹，避免一整片白瀑
+	float fine_threads = 0.5 + 0.5 * sin(u * 38.0 + fine * 9.0 + local_pos.y * 0.72 + t * 1.15);
+	float strands = 0.5 + 0.5 * sin(u * 64.0 - local_pos.y * 0.50 + mid * 7.0 + t * 1.7);
+	float foam = smoothstep(0.34, 0.78, fall * 0.34 + mid * 0.20 + fine * 0.24 + threads * 0.16 + fine_threads * 0.10 + strands * 0.06);
 	// 越往下水花越白越实
-	float bottom = 1.0 - smoothstep(3.0, 5.6, local_pos.y);
-	foam = clamp(foam + bottom * 0.46, 0.0, 1.0);
+	float bottom = 1.0 - smoothstep(2.6, 5.6, local_pos.y);
+	foam = clamp(foam + bottom * 0.40, 0.0, 1.0);
 	// 顶部入水口略亮
-	float top_glow = smoothstep(8.5, 11.0, local_pos.y) * 0.18;
-	vec3 col = mix(water_color, foam_color, clamp(0.20 + foam * 0.80 + top_glow, 0.0, 1.0));
+	float top_glow = smoothstep(8.5, 11.0, local_pos.y) * 0.10;
+	vec3 col = mix(water_color, foam_color, clamp(0.16 + foam * 0.72 + top_glow + fine_threads * 0.10, 0.0, 1.0));
 	ALBEDO = col;
-	EMISSION = col * 0.40;
+	EMISSION = col * 0.24;
 	// 边缘透出水雾，中间水束明暗交替
-	ALPHA = clamp(edge * (0.24 + 0.66 * foam + bottom * 0.28) * density, 0.0, 1.0);
+	ALPHA = clamp(edge * (0.20 + 0.60 * foam + bottom * 0.26) * density, 0.0, 1.0);
 }

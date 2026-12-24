@@ -15,9 +15,9 @@ static func get_cyan() -> ShaderMaterial:
 		_cyan = ShaderMaterial.new()
 		_cyan.shader = load(GLOW_SHADER_PATH)
 		_cyan.set_shader_parameter("glow_color", Color(0.17, 0.76, 1.0))
-		_cyan.set_shader_parameter("energy", 2.5)
+		_cyan.set_shader_parameter("energy", 1.55)
 		_cyan.set_shader_parameter("pulse_speed", 1.5)
-		_cyan.set_shader_parameter("pulse_amount", 0.14)
+		_cyan.set_shader_parameter("pulse_amount", 0.10)
 	return _cyan
 
 
@@ -26,7 +26,7 @@ static func get_cyan_soft() -> ShaderMaterial:
 		_cyan_soft = ShaderMaterial.new()
 		_cyan_soft.shader = load(GLOW_SHADER_PATH)
 		_cyan_soft.set_shader_parameter("glow_color", Color(0.36, 0.86, 1.0))
-		_cyan_soft.set_shader_parameter("energy", 1.6)
+		_cyan_soft.set_shader_parameter("energy", 1.05)
 		_cyan_soft.set_shader_parameter("pulse_speed", 1.1)
 		_cyan_soft.set_shader_parameter("pulse_amount", 0.10)
 	return _cyan_soft

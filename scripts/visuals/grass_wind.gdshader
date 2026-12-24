@@ -7,6 +7,8 @@ uniform sampler2D atlas_tex : source_color, filter_linear_mipmap, repeat_disable
 uniform float sway_strength = 0.07;
 uniform float sway_speed = 1.7;
 uniform float tint_strength = 0.14;
+uniform vec3 backlight_color : source_color = vec3(1.0, 0.95, 0.58);
+uniform float backlight_strength = 0.55;
 
 varying float v_use_tex;
 
@@ -40,4 +42,7 @@ void fragment() {
 	ROUGHNESS = 0.95;
 	SPECULAR = 0.0;
 	METALLIC = 0.0;
+	// 草叶 / 蕨叶透光：低角度晨光穿透叶片时泛暖黄绿
+	float leaf_mask = step(0.5, v_use_tex);
+	BACKLIGHT = clamp(col * backlight_color * backlight_strength * leaf_mask, vec3(0.0), vec3(1.0));
 }

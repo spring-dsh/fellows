@@ -9,6 +9,9 @@ uniform float tint_strength = 0.16;
 uniform float wind_strength = 0.035;
 uniform float bark_strength = 0.0;
 uniform float moss_strength = 0.3;
+uniform float autumn_amount = 0.72;
+uniform vec3 backlight_color : source_color = vec3(0.86, 0.96, 0.55);
+uniform float backlight_strength = 0.70;
 
 varying float v_use_tex;
 varying vec3 v_lpos;
@@ -25,6 +28,14 @@ void vertex() {
 		shade * (0.97 + 0.06 * hash)
 	);
 	if (COLOR.a > 0.5) {
+		// 少量树 / 叶簇整体偏赭黄秋色，混在墨绿林冠里形成冷暖对比
+		float autumn_hash = fract(sin(float(INSTANCE_ID) * 7.13 + 2.71) * 24634.6345);
+		float autumn = step(0.88, autumn_hash);
+		if (autumn > 0.5) {
+			float al = dot(COLOR.rgb, vec3(0.30, 0.60, 0.10));
+			vec3 ochre = vec3(0.54, 0.41, 0.15) * (0.45 + al * 1.9) * (0.72 + 0.55 * hash);
+			COLOR.rgb = mix(COLOR.rgb, ochre, autumn_amount);
+		}
 		float phase = TIME * 1.15 + origin.x * 0.21 + origin.z * 0.17;
 		float sway = sin(phase) + 0.4 * sin(phase * 2.3 + 1.1);
 		float w = smoothstep(0.5, 6.0, VERTEX.y) * wind_strength;
@@ -60,4 +71,7 @@ void fragment() {
 	ROUGHNESS = 0.96;
 	SPECULAR = 0.0;
 	METALLIC = 0.0;
+	// 叶背透光：晨光从背面穿过叶卡时叶片发亮、叶缘透光（实体树干不参与）
+	float leaf_mask = step(0.5, v_use_tex);
+	BACKLIGHT = clamp(col * backlight_color * backlight_strength * leaf_mask, vec3(0.0), vec3(1.0));
 }
