@@ -57,12 +57,12 @@ void sky() {
 		float n = fbm(p * 1.15);
 		float detail = fbm(p * 3.1 + 4.7);
 		float cloud = n * 0.72 + detail * 0.28;
-		float cover = smoothstep(cloud_coverage, cloud_coverage + 0.20, cloud);
-		float horizon_fade = smoothstep(0.015, 0.16, dir.y) * (1.0 - smoothstep(0.65, 0.95, dir.y));
-		float shade = smoothstep(0.35, 0.85, detail);
-		vec3 ccol = mix(cloud_shadow, cloud_color, shade * 0.65 + 0.35);
-		ccol = mix(ccol, warm_color, pow(sd, 2.0) * 0.25);
-		col = mix(col, ccol, clamp(cover * horizon_fade * 0.78, 0.0, 1.0));
+		float cover = smoothstep(cloud_coverage, cloud_coverage + 0.30, cloud);
+		float horizon_fade = smoothstep(0.012, 0.20, dir.y) * (1.0 - smoothstep(0.70, 0.97, dir.y));
+		float shade = smoothstep(0.30, 0.88, detail);
+		vec3 ccol = mix(cloud_shadow, cloud_color, shade * 0.55 + 0.45);
+		ccol = mix(ccol, warm_color, pow(sd, 2.0) * 0.30);
+		col = mix(col, ccol, clamp(cover * horizon_fade * 0.62, 0.0, 1.0));
 	}
 
 	// 地平线以下轻微地面雾色

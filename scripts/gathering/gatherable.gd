@@ -56,8 +56,8 @@ func _ready() -> void:
 		light.name = "GlowLight"
 		light.position = Vector3(0.0, 1.15, 0.0)
 		light.light_color = Color(0.30, 0.86, 1.0)
-		light.light_energy = 0.55
-		light.omni_range = 5.0
+		light.light_energy = 0.26
+		light.omni_range = 4.4
 		light.omni_attenuation = 1.5
 		light.shadow_enabled = false
 		add_child(light)

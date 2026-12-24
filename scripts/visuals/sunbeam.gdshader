@@ -14,13 +14,18 @@ void vertex() {
 }
 
 void fragment() {
-	float edge = smoothstep(0.0, 0.26, v_uv.x) * (1.0 - smoothstep(0.74, 1.0, v_uv.x));
-	float along = smoothstep(0.0, 0.10, v_uv.y) * (1.0 - smoothstep(0.68, 1.0, v_uv.y));
-	float n = texture(noise_tex, vec2(v_uv.x * 1.35 + TIME * drift_speed, v_uv.y * 0.62 - TIME * drift_speed * 0.6)).r;
-	float streak = texture(noise_tex, vec2(v_uv.x * 2.8 + 0.37, v_uv.y * 0.35 + TIME * drift_speed * 0.3)).r;
-	float shaft = 0.42 + 0.34 * n + 0.30 * streak;
-	// 只在光带内部出现细长光丝
-	float beam = edge * along * shaft;
-	ALBEDO = beam_color.rgb * 1.15;
+	float x = v_uv.x;
+	float y = v_uv.y;
+	// 缓慢摆动的柔和边缘 + 多条细光丝时隐时现，避免出现 3 条笔直白柱
+	float wobble = (texture(noise_tex, vec2(0.31, y * 0.32 + TIME * drift_speed * 0.4)).r - 0.5) * 0.12;
+	float xc = x + wobble;
+	float edge = smoothstep(0.02, 0.44, xc) * (1.0 - smoothstep(0.56, 0.98, xc));
+	float along = smoothstep(0.0, 0.15, y) * (1.0 - smoothstep(0.46, 1.0, y));
+	float n = texture(noise_tex, vec2(xc * 0.85 + TIME * drift_speed, y * 0.40 - TIME * drift_speed * 0.5)).r;
+	float streak = texture(noise_tex, vec2(xc * 1.65 + 0.37, y * 0.24 + TIME * drift_speed * 0.25)).r;
+	float finger = smoothstep(0.34, 0.78, texture(noise_tex, vec2(xc * 0.52 + 0.13, y * 0.08 + TIME * drift_speed * 0.15)).r + 0.16 * n);
+	float shaft = 0.28 + 0.46 * n + 0.26 * streak;
+	float beam = edge * along * shaft * (0.30 + 0.70 * finger);
+	ALBEDO = beam_color.rgb;
 	ALPHA = clamp(beam * beam_color.a, 0.0, 1.0);
 }

@@ -2,7 +2,7 @@
 
 青丘原垂直切片的第一版程序化地形：用 GDScript 在运行时生成 512m × 512m 低模地形、五个地标区、地形碰撞与水面。不依赖任何外部美术 / 音频资源包。
 
-> v0.1.9 风格验证版起渲染器切到 **Forward+（Vulkan）**，地形 Shader 改为 4 张 AI 地表贴图按烘焙权重混合 + 招摇林土路（`ground_forest`），顶点色与顶点 AO 仍保留；地形高度、种子、五地标、240 资源点与 190 视觉树 X/Z 布局逐点不变。美术细节、性能数据与最新 Before / After 截图以 [docs/art.md](art.md) 为准；本页保留地形生成基础参数。
+> v0.1.9 风格验证版起渲染器切到 **Forward+（Vulkan）**，地形 Shader 改为 4 张 AI 地表贴图按烘焙权重混合 + 招摇林土路（`ground_forest`），顶点色与顶点 AO 仍保留；v0.1.10 起地形 Shader 增加 5 点柔化权重 + 边界噪声抖动、双 / 三尺度贴图、解析噪声微凹凸法线与土路 / 近水湿感。地形高度、种子、五地标、240 资源点与 190 视觉树 X/Z 布局逐点不变。美术细节、性能数据与最新 Before / After 截图以 [docs/art.md](art.md) 为准；本页保留地形生成基础参数。
 
 ## 文件与入口
 
@@ -91,7 +91,7 @@
 
 ## 运行截图（Godot 4.8-stable，v0.1.8 及以前为 GL Compatibility，1280×720）
 
-> v0.1.9 的最新截图（含 Before v0.1.8 / After v0.1.9 同机位对照、Forward+）见 [docs/art.md](art.md)。以下为 v0.1.8 时期截图。
+> v0.1.10 的最新截图（含 Before v0.1.9 / After v0.1.10 同机位对照、Forward+）见 [docs/art.md](art.md)。以下为 v0.1.8 时期截图。
 
 ![出生点平视](screenshots/art-after-spawn-v0.1.8.png)
 
